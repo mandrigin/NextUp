@@ -23,7 +23,9 @@ In a trusted space like your home office, use **Guarded Dim Mode** (⇧⌘D) as 
 
 **Your Mac stays unlocked.** The guard deters casual use, and meeting details can still appear. Press **⌃⌘Q** to lock your Mac whenever you need to protect access.
 
-Dim Mode is designed to help preserve battery life by keeping the screen mostly black between meetings. It leaves the hardware brightness setting alone, so any power savings depend on the display. **Plug in for long jobs.** NextUp prevents idle sleep only on AC power. On battery, normal macOS sleep settings apply and your agents may pause.
+Dim Mode is designed to help preserve your screen. Between meetings, the agenda fades to black so the same text and digits don’t stay on display for hours.
+
+**Plug in for long jobs.** NextUp prevents idle sleep only on AC power. On battery, normal macOS sleep settings apply and your agents may pause.
 
 ## Features
 
