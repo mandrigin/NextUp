@@ -33,15 +33,12 @@ struct MeetingsView: View {
                         Label("Display settings", systemImage: "slider.horizontal.3")
                     }
                     .help("Display settings (⌘,)")
-                    Button { model.dim.enter(model) } label: {
-                        Label("Dim Mode", systemImage: "moon.fill").labelStyle(.titleAndIcon)
+                    Button { model.dim.requestGuard(model) } label: {
+                        Label("Guard", systemImage: "lock.shield").labelStyle(.titleAndIcon)
                     }
-                    .help("Full-screen agenda (⌘D) · Mac stays unlocked")
-                    Button { model.showGuard = true } label: {
-                        Label("Guard…", systemImage: "lock.shield").labelStyle(.titleAndIcon)
-                    }
-                    .disabled(model.isSigningIn)
-                    .help("Guarded Dim Mode (⇧⌘D) · Authenticate to leave")
+                    .disabled(!model.canStartGuard)
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                    .help("Start Guard Mode (⌘D) · Authenticate to leave")
                 }
             }
     }
@@ -89,7 +86,7 @@ struct AgendaView: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 6)
                     }
-                    if !empty || model.statusLine != nil || model.isSigningIn || model.dim.guarded || model.dim.cameraStatus != nil || (overlay && model.dim.vibrationEnabled) {
+                    if overlay || !empty || model.statusLine != nil || model.isSigningIn {
                         footer(now: now)
                             .padding(.horizontal, 8)
                             .padding(.vertical, overlay ? 26 : 15)
@@ -123,7 +120,7 @@ struct AgendaView: View {
                     .foregroundStyle(Instrument.ivory)
             }
             if overlay {
-                Button(model.dim.guarded ? "Unlock  esc" : "Exit  esc") { model.dim.leave() }
+                Button("Leave Guard  esc") { model.dim.leave() }
                     .controlSize(.large).disabled(model.dim.authenticating)
             }
         }.lineLimit(1)
@@ -162,7 +159,7 @@ struct AgendaView: View {
                 Label(model.dim.vibrationUnavailable ? "Vibration unavailable" : "Wake on vibration", systemImage: "waveform")
                     .foregroundStyle(Instrument.muted)
             }
-            if overlay && model.dim.guarded {
+            if overlay {
                 Label("Guarded", systemImage: "lock.shield.fill").foregroundStyle(mint)
                 if let status = model.dim.cameraStatus { Text(status) }
                 if model.stale { Text("Using saved schedule").foregroundStyle(gold) }
@@ -174,17 +171,12 @@ struct AgendaView: View {
                 Label(model.notice ?? (model.needsSignIn ? (status.hasPrefix("Keychain") ? "Keychain access needed" : "Reconnect Google") : "Sync paused · Retrying"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(gold).help(status)
                 if let date = model.lastUpdated { Text("Saved " + RelativeTime.clock(date, relativeTo: now)) }
-                if !overlay {
-                    if model.notice != nil { Button("Dismiss") { model.notice = nil } }
-                    else if model.needsSignIn {
-                        Button("Retry") { Task { await model.retry() } }.disabled(model.isRefreshing)
-                        Button("Sign in") { model.signIn() }
-                    }
-                    else { Button("Retry") { Task { await model.retry() } }.disabled(model.isRefreshing) }
+                if model.notice != nil { Button("Dismiss") { model.notice = nil } }
+                else if model.needsSignIn {
+                    Button("Retry") { Task { await model.retry() } }.disabled(model.isRefreshing)
+                    Button("Sign in") { model.signIn() }
                 }
-            } else if overlay {
-                Text(model.dim.cameraStatus ?? "Move or type to wake")
-
+                else { Button("Retry") { Task { await model.retry() } }.disabled(model.isRefreshing) }
             } else {
                 Button { model.showCalendars = true } label: {
                     Label("\(model.selectedCalendars.count) selected", systemImage: "calendar")
@@ -194,7 +186,7 @@ struct AgendaView: View {
             }
             Spacer()
             Label(model.power.status, systemImage: model.power.systemHeld ? "cup.and.saucer.fill" : "battery.50")
-                .help("NextUp keeps this Mac awake on AC even when locked. The display can sleep outside Dim Mode.")
+                .help("NextUp keeps this Mac awake on AC even when locked. The display can sleep outside Guard Mode.")
             Text("·  Lock Mac  ⌃⌘Q")
         }
         .foregroundStyle(Instrument.muted)

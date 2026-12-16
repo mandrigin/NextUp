@@ -18,19 +18,7 @@ struct RootView: View {
         .frame(minWidth: 760, minHeight: 520)
         .background(WindowAccessor(alwaysOnTop: alwaysOnTop))
         .sheet(isPresented: $model.showSettings) { DisplaySettings().environment(model) }
-        .alert("Start Guarded Dim Mode?", isPresented: $model.showGuard) {
-            Button("Cancel", role: .cancel) {}
-            Button("Start Guard") {
-                Task { @MainActor in
-                    await Task.yield()
-                    model.dim.enter(model, guarded: true)
-                }
-            }
-        } message: {
-            Text("NextUp covers all displays, mutes audio and blocks app switching and quitting. Press Esc and authenticate with Touch ID or your Mac password to exit.\n\nMeeting details stay visible. This deters casual access. Use ⌃⌘Q for a secure macOS lock.")
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            if !model.dim.guarded { model.dim.leave() }
             model.power.stop()
         }
     }

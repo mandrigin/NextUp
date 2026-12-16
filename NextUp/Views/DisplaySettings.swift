@@ -9,9 +9,10 @@ struct DisplaySettings: View {
 
     var body: some View {
         @Bindable var dim = model.dim
+        @Bindable var confirmation = dim.confirmation
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Dim Mode").font(.title.bold())
+                Text("Guard Mode").font(.title.bold())
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
@@ -99,8 +100,8 @@ struct DisplaySettings: View {
             Text(dim.cameraStatus ?? "Camera wake uses on-device motion detection. No video is saved.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
-            Label("Lock your Mac with Control–Command–Q", systemImage: "lock.fill").font(.headline)
-            Text("Dim Mode leaves your Mac unlocked. Locking hides the agenda and mutes supported outputs until unlock. NextUp prevents idle sleep only on AC, even with the window closed.")
+            Toggle("Ask before starting Guard Mode", isOn: $confirmation.askBeforeStarting)
+            Text("Press Esc and authenticate to leave Guard Mode. Your Mac stays unlocked. Use ⌃⌘Q for the macOS Lock Screen.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: 440).padding(24)

@@ -57,7 +57,7 @@ final class PowerKeeper {
     func update() {
         onAC = powerSource()
         systemHeld = assertion(onAC, &systemID, "PreventUserIdleSystemSleep", "NextUp keeps background work awake on AC")
-        displayHeld = assertion(onAC && showingAgenda, &displayID, "PreventUserIdleDisplaySleep", "NextUp Dim Mode on AC")
+        displayHeld = assertion(onAC && showingAgenda, &displayID, "PreventUserIdleDisplaySleep", "NextUp Guard Mode on AC")
     }
 
     func stop() {

@@ -55,7 +55,9 @@ final class AppModel {
     var addCalendarError: String?
     var showCalendars = false
     var showSettings = false
-    var showGuard = false
+    var canStartGuard: Bool {
+        screen == .meetings && !dim.active && !showSettings && !isSigningIn
+    }
     var notice: String?
     var errorMessage: String?
     let power: PowerKeeper

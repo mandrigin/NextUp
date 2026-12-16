@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var dim: DimMode?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if let dim, dim.guarded {
+        if let dim, dim.active {
             dim.leave()
             return .terminateCancel
         }
@@ -39,14 +39,11 @@ struct NextUpApp: App {
         .defaultSize(width: 1120, height: 760)
         .commands {
             CommandGroup(after: .toolbar) {
-                Button(model.dim.active ? "Leave Dim Mode" : "Dim Mode") {
-                    if model.dim.active { model.dim.leave() } else { model.dim.enter(model) }
+                Button(model.dim.active ? "Leave Guard Mode" : "Start Guard Mode") {
+                    if model.dim.active { model.dim.leave() } else { model.dim.requestGuard(model) }
                 }
                 .keyboardShortcut("d")
-                .disabled(model.screen != .meetings)
-                Button("Guarded Dim Mode…") { model.showGuard = true }
-                    .keyboardShortcut("d", modifiers: [.command, .shift])
-                    .disabled(model.dim.active || model.screen != .meetings || model.isSigningIn)
+                .disabled(!model.dim.active && !model.canStartGuard)
                 Button("Display Settings…") { model.showSettings = true }
                     .keyboardShortcut(",")
                     .disabled(model.dim.active)
@@ -61,7 +58,7 @@ struct NextUpApp: App {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "agenda")
             }
-            .disabled(model.dim.guarded)
+            .disabled(model.dim.active)
             Button("Quit NextUp") { NSApp.terminate(nil) }
         } label: {
             Image(systemName: model.power.systemHeld ? "cup.and.saucer.fill" : "cup.and.saucer")

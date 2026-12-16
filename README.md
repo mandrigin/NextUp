@@ -15,15 +15,15 @@
 
 ![With a one-hour lead time, the countdown is black at 60 minutes, 33% visible at 40 minutes, 67% at 20 minutes and fully visible at the start.](docs/dim-mode.png)
 
-Press **⌘,** and set **Start brightening** to **60 minutes before**, then press **⌘D** to enter Dim Mode. The default is 30 minutes. NextUp fades the countdown itself and leaves your Mac’s brightness setting alone.
+Press **⌘,** and set **Start brightening** to **60 minutes before**, then press **⌘D** to start Guard Mode. The default is 30 minutes. NextUp fades the countdown itself and leaves your Mac’s brightness setting alone.
 
 ## While your agents work
 
-In a trusted space like your home office, use **Guarded Dim Mode** (⇧⌘D) as a visual replacement for the macOS Lock Screen. Your coding agents, builds and tests can keep running in the background while the agenda fades to black.
+In a trusted space like your home office, use **Guard Mode** (⌘D) as a visual replacement for the macOS Lock Screen. Your coding agents, builds and tests can keep running in the background while the agenda fades to black.
 
 **Your Mac stays unlocked.** The guard deters casual use, and meeting details can still appear. Press **⌃⌘Q** to lock your Mac whenever you need to protect access.
 
-Dim Mode is designed to help preserve your screen. Between meetings, the agenda fades to black so the same text and digits don’t stay on display for hours.
+Automatic dimming helps preserve your screen. Between meetings, the agenda fades to black so the same text and digits don’t stay on display for hours.
 
 **Plug in for long jobs.** NextUp prevents idle sleep only on AC power. On battery, normal macOS sleep settings apply and your agents may pause.
 
@@ -41,12 +41,12 @@ NextUp brings the next four hours from your Google calendars into one native Mac
 - **Room light.** Digits shift from red to white as the room brightens. A vibration raises the display to 30–80% for the idle delay, preserving a brighter meeting countdown. Without a light reading, NextUp uses 55% for vibration and the amber and mint colors shown above.
 - **Multiple accounts.** Choose calendars across Google accounts or paste a shared calendar ID or link. Matching titles and times are combined. All-day, cancelled and working-location events are filtered out. Free events stay hidden unless they need a reply or are tentative.
 - **Dismiss with a swipe.** Swipe horizontally with two fingers over a live meeting. Release when the checkmark fills. Undo brings it back. Dismissals only affect this session and never edit Google Calendar.
-- **Dim Mode.** A bar drains over the idle delay. After 15 seconds of inactivity by default, the agenda fades according to how soon the next meeting starts. Adjust the idle delay and lead time, preview the fade or enable optional CRT effects.
-- **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Dim Mode. It saves no frames and sends no video.
+- **Automatic dimming.** A bar drains over the idle delay. After 15 seconds of inactivity by default, the agenda fades according to how soon the next meeting starts. Adjust the idle delay and lead time, preview the fade or enable optional CRT effects.
+- **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Guard Mode. It saves no frames and sends no video.
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
 - **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery. The menu bar coffee cup reopens the agenda or quits the app.
 
-> The RSVP display, adaptive colors and vibration wake are available on `main`. [Build from source](#build-from-source) to use them with the current code. The v0.2.0 download predates these features.
+> The single Guard Mode, RSVP display, adaptive colors and vibration wake are available on `main`. [Build from source](#build-from-source) to use them with the current code. The v0.2.0 download predates these features.
 
 ## Install
 
@@ -71,17 +71,18 @@ If Google shows a 403, check the project, test-user list and Workspace policies.
 
 | Action | Shortcut |
 | --- | --- |
-| Enter or leave Dim Mode | ⌘D |
-| Start Guarded Dim Mode | ⇧⌘D, then Start Guard |
-| Leave a full-screen display | Esc |
-| Preview dimming or enable camera wake | ⌘, |
+| Start Guard Mode | ⌘D or ⇧⌘D |
+| Leave Guard Mode | Esc, then Touch ID or your Mac password |
+| Open Display Settings | ⌘, |
 | Select calendars and accounts | ⌘K |
 | Refresh | ⌘R |
 | Lock the Mac | ⌃⌘Q |
 
-**Guarded Dim Mode deters casual access.** It covers other displays, restricts ordinary app switching and asks for Mac authentication to exit. The login session stays active, meeting details remain visible and terminating NextUp removes the guard. For security, use the [macOS Lock Screen](https://support.apple.com/guide/mac-help/mchl8e8b6a34/mac). It hides the agenda.
+To skip the prompt, check **Don’t ask again** and choose **Start Guard**. To bring it back, open **Display Settings** and turn on **Ask before starting Guard Mode**. Leaving Guard Mode always requires authentication.
 
-Guarded mode and the macOS lock mute supported default audio outputs. NextUp attempts to restore their previous state on exit or unlock. Disconnected devices and apps using separate audio outputs may behave differently.
+**Guard Mode deters casual access.** It covers other displays, restricts ordinary app switching and asks for Mac authentication to exit. The login session stays active, meeting details remain visible and terminating NextUp removes the guard. For security, use the [macOS Lock Screen](https://support.apple.com/guide/mac-help/mchl8e8b6a34/mac). It hides the agenda.
+
+Guard Mode and the macOS lock mute supported default audio outputs. NextUp attempts to restore their previous state on exit or unlock. Disconnected devices and apps using separate audio outputs may behave differently.
 
 The Mac can still sleep when you close the lid, choose Sleep or encounter a system power limit. See [Apple’s idle sleep documentation](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep).
 
@@ -106,7 +107,7 @@ open build/NextUp.app
 The tests use mock Google responses, a local OAuth callback listener and isolated Keychain entries. No Google account is needed. For a stable development signature, put your own `DEVELOPMENT_TEAM` and `CODE_SIGN_IDENTITY` settings in the ignored `Local.xcconfig`. Changing signatures can trigger another Keychain prompt.
 
 - `./scripts/package.sh` builds and verifies the universal app, ZIP and checksum in `dist/`.
-- `./scripts/screenshot.sh` renders the screenshot and Dim Mode diagram from the SwiftUI countdown using fictional data.
+- `./scripts/screenshot.sh` renders the screenshot and dimming diagram from the SwiftUI countdown using fictional data.
 - `bash Artwork/package-icon.sh` regenerates the app icon from its PNG source.
 
 Contributions are welcome. Include a test for behavior changes and use fictional events in any UI examples.

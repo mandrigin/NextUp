@@ -9,7 +9,7 @@ private final class AgendaWindow: NSWindow {
 
 @MainActor @Observable
 final class DimMode {
-    private(set) var guarded = false
+    let confirmation: GuardConfirmation
     private(set) var authenticating = false
     private(set) var unlockMessage: String?
     private var covers: [NSWindow] = []
@@ -56,6 +56,7 @@ final class DimMode {
     init(defaults: UserDefaults, power: PowerKeeper, lockMonitor: LockMonitor) {
         self.lockMonitor = lockMonitor
         self.defaults = defaults
+        confirmation = GuardConfirmation(defaults: defaults)
         self.power = power
         vibrationEnabled = defaults.bool(forKey: "vibrationWake")
         cameraEnabled = defaults.bool(forKey: "cameraWake")
@@ -77,22 +78,29 @@ final class DimMode {
         defaults.set(cameraEnabled, forKey: "cameraWake")
     }
 
-    func enter(_ model: AppModel, guarded protect: Bool = false) {
-        guard !active, !model.showSettings, !model.isSigningIn, model.screen == .meetings,
-              let screen = NSApp.mainWindow?.screen ?? NSScreen.main else { return }
-        if protect && !LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
-            model.notice = "Set up a Mac password to use Guarded Dim Mode."
-            return
-        }
+    func requestGuard(_ model: AppModel) {
+        guard model.canStartGuard, !systemLocked, let window = NSApp.mainWindow else { return }
         model.showCalendars = false
-        guarded = protect
+        confirmation.request(in: window) { [weak self, weak model, weak window] in
+            guard let self, let model, let window, model.canStartGuard, !self.systemLocked,
+                  let screen = window.screen ?? NSScreen.main else { return false }
+            guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+                model.notice = "Set up a Mac password to use Guard Mode."
+                return false
+            }
+            self.startGuard(model, on: screen)
+            return true
+        }
+    }
+
+    private func startGuard(_ model: AppModel, on screen: NSScreen) {
         unlockMessage = nil
         let window = AgendaWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false, screen: nil)
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
         window.isOpaque = true
         window.hasShadow = false
-        window.level = protect ? .statusBar : .screenSaver
+        window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.contentView = NSHostingView(rootView: DimOverlayView().environment(model).preferredColorScheme(.dark))
         window.setFrame(screen.frame, display: true)
@@ -104,12 +112,10 @@ final class DimMode {
         updateLight()
         wake()
         NSApp.activate(ignoringOtherApps: true)
-        if guarded {
-            oldPresentation = NSApp.presentationOptions
-            NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching, .disableForceQuit, .disableHideApplication]
-            lockMonitor.setGuarded(true)
-            coverDisplays()
-        }
+        oldPresentation = NSApp.presentationOptions
+        NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching, .disableForceQuit, .disableHideApplication]
+        lockMonitor.setGuarded(true)
+        coverDisplays()
         window.makeKeyAndOrderFront(nil)
         power.showingAgenda = true
         if cameraEnabled { startCamera() }
@@ -125,51 +131,41 @@ final class DimMode {
             let exitShortcut = command && [12, 13, 2].contains(event.keyCode)
             let consume = MainActor.assumeIsolated {
                 guard let self, self.active else { return false }
-                if self.guarded && systemLock { return false }
-                if escape || (self.guarded && exitShortcut) {
+                if systemLock { return false }
+                if escape || exitShortcut {
                     self.leave()
                     return true
                 }
                 let asleep = !self.awake
                 self.wake()
-                return (self.guarded && command) || (asleep && !command)
+                return command || asleep
             }
             return consume ? nil : event
         }
         let workspace = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
             observe(workspace, name)
         }
-        if guarded {
-            for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
-                observe(workspace, name)
-            }
-        }
-        for name in [NSApplication.didHideNotification, NSApplication.didResignActiveNotification, NSApplication.didChangeScreenParametersNotification] {
-            observe(.default, name)
-        }
-        observe(.default, NSWindow.willCloseNotification, object: window)
-
+        observe(.default, NSApplication.didChangeScreenParametersNotification)
     }
 
-    private func observe(_ center: NotificationCenter, _ name: Notification.Name, object: Any? = nil) {
-        let token = center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                if !self.guarded { self.leave() }
-                else {
-                    switch name {
-                    case NSApplication.didChangeScreenParametersNotification: self.coverDisplays()
-                    case NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification:
-                        self.screenSleeping = true
-                        self.stopVibration()
-                    case NSWorkspace.screensDidWakeNotification: self.screenSleeping = false
-                    case NSWorkspace.sessionDidResignActiveNotification:
-                        self.sessionInactive = true
-                        self.stopVibration()
-                    case NSWorkspace.sessionDidBecomeActiveNotification: self.sessionInactive = false
-                    default: break
-                    }
+                guard let self, self.active else { return }
+                switch name {
+                case NSApplication.didChangeScreenParametersNotification: self.coverDisplays()
+                case NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification:
+                    self.screenSleeping = true
+                    self.stopVibration()
+                case NSWorkspace.screensDidWakeNotification: self.screenSleeping = false
+                case NSWorkspace.sessionDidResignActiveNotification:
+                    self.sessionInactive = true
+                    self.stopVibration()
+                case NSWorkspace.sessionDidBecomeActiveNotification: self.sessionInactive = false
+                default: break
                 }
             }
         }
@@ -198,7 +194,6 @@ final class DimMode {
         systemLocked = locked
         guard active else { return }
         if locked {
-            if !guarded { leave(); return }
             stopVibration()
             stopCamera()
             power.showingAgenda = false
@@ -308,14 +303,12 @@ final class DimMode {
     }
 
     func leave() {
-        guard active else { return }
-        guard guarded else { finish(); return }
-        guard !authenticating, !systemLocked else { return }
+        guard active, !authenticating, !systemLocked else { return }
         authenticating = true
         unlockMessage = nil
         wake()
         let context = LAContext()
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Leave Guarded Dim Mode") { [weak self] success, _ in
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Leave Guard Mode") { [weak self] success, _ in
             Task { @MainActor in
                 guard let self else { return }
                 self.authenticating = false
@@ -334,13 +327,10 @@ final class DimMode {
         screenSleeping = false
         sessionInactive = false
         stopVibration()
-        if guarded {
-            guarded = false
-            NSApp.presentationOptions = oldPresentation
-            for cover in covers { cover.orderOut(nil) }
-            covers = []
-            lockMonitor.setGuarded(false)
-        }
+        NSApp.presentationOptions = oldPresentation
+        for cover in covers { cover.orderOut(nil) }
+        covers = []
+        lockMonitor.setGuarded(false)
         stopCamera()
         idleTimer?.invalidate()
         idleTimer = nil
