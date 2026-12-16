@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Wake the dimmed agenda with footsteps or desk taps on supported MacBooks. Turn on **Wake on vibration** in Display Settings.
+- Adjust the digits from red in darkness to white in bright light. Vibration raises the countdown to 30–80% based on ambient light, preserving any higher meeting brightness.
+
 ## 0.2.0 · 2026-12-16
 
 First public release for macOS 14 and later.

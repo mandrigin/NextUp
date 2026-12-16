@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension AmbientLight {
+    var digitColor: Color? {
+        rgb.map { Color(.sRGB, red: $0.x, green: $0.y, blue: $0.z) }
+    }
+}
+
 enum Instrument {
     static let ivory = Color(hex: "FFF4DF")
     static let muted = Color(hex: "C6C3B9")

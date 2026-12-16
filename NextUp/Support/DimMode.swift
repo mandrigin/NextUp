@@ -26,6 +26,21 @@ final class DimMode {
     var leadMinutes: Int { didSet { defaults.set(leadMinutes, forKey: "leadMinutes") } }
     var faint: Bool { didSet { defaults.set(faint, forKey: "faint") } }
 
+    var vibrationEnabled: Bool {
+        didSet {
+            defaults.set(vibrationEnabled, forKey: "vibrationWake")
+            vibrationUnavailable = false
+            if !vibrationEnabled { stopVibration() }
+        }
+    }
+    private(set) var vibrationUnavailable = false
+    private(set) var light = AmbientLight()
+    private(set) var vibration = VibrationWake()
+    @ObservationIgnored private var sensor: DeskSensor?
+    @ObservationIgnored private var lastLightCheck = -Double.infinity
+    private var screenSleeping = false
+    private var sessionInactive = false
+
     private let defaults: UserDefaults
     private let power: PowerKeeper
     private var camera: CameraWake?
@@ -42,6 +57,7 @@ final class DimMode {
         self.lockMonitor = lockMonitor
         self.defaults = defaults
         self.power = power
+        vibrationEnabled = defaults.bool(forKey: "vibrationWake")
         cameraEnabled = defaults.bool(forKey: "cameraWake")
         threshold = defaults.object(forKey: "motionThreshold") as? Int ?? 22
         idleSeconds = defaults.object(forKey: "idleSeconds") as? Int ?? 15
@@ -82,6 +98,10 @@ final class DimMode {
         window.setFrame(screen.frame, display: true)
         overlay = window
         active = true
+        vibrationUnavailable = false
+        screenSleeping = false
+        sessionInactive = false
+        updateLight()
         wake()
         NSApp.activate(ignoringOtherApps: true)
         if guarded {
@@ -120,6 +140,11 @@ final class DimMode {
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observe(workspace, name)
         }
+        if guarded {
+            for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+                observe(workspace, name)
+            }
+        }
         for name in [NSApplication.didHideNotification, NSApplication.didResignActiveNotification, NSApplication.didChangeScreenParametersNotification] {
             observe(.default, name)
         }
@@ -132,7 +157,20 @@ final class DimMode {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if !self.guarded { self.leave() }
-                else if name == NSApplication.didChangeScreenParametersNotification { self.coverDisplays() }
+                else {
+                    switch name {
+                    case NSApplication.didChangeScreenParametersNotification: self.coverDisplays()
+                    case NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification:
+                        self.screenSleeping = true
+                        self.stopVibration()
+                    case NSWorkspace.screensDidWakeNotification: self.screenSleeping = false
+                    case NSWorkspace.sessionDidResignActiveNotification:
+                        self.sessionInactive = true
+                        self.stopVibration()
+                    case NSWorkspace.sessionDidBecomeActiveNotification: self.sessionInactive = false
+                    default: break
+                    }
+                }
             }
         }
         observers.append((center, token))
@@ -161,6 +199,7 @@ final class DimMode {
         guard active else { return }
         if locked {
             if !guarded { leave(); return }
+            stopVibration()
             stopCamera()
             power.showingAgenda = false
         } else {
@@ -197,6 +236,42 @@ final class DimMode {
         camera?.start()
     }
 
+    func updateLight() {
+        let time = ProcessInfo.processInfo.systemUptime
+        guard !systemLocked, !screenSleeping, !sessionInactive, time - lastLightCheck >= 1 else { return }
+        lastLightCheck = time
+        var next = light
+        next.update(lux: DeskSensor.lux)
+        if light != next { light = next }
+    }
+
+    func stopVibration() {
+        guard let sensor else { return }
+        sensor.stop()
+        self.sensor = nil
+        vibration = VibrationWake()
+        dimProgress = nil
+    }
+
+    private func checkVibration(at time: Double) {
+        guard vibrationEnabled, !vibrationUnavailable, !awake, !authenticating,
+              !systemLocked, !screenSleeping, !sessionInactive else { return }
+        if sensor == nil {
+            guard let reader = DeskSensor(), reader.start() else {
+                vibrationUnavailable = true
+                return
+            }
+            sensor = reader
+        }
+        guard let triggered = sensor?.poll(at: time) else {
+            stopVibration()
+            vibrationUnavailable = true
+            return
+        }
+        if triggered { vibration.trigger(at: time, delay: idleSeconds) }
+        dimProgress = IdleCountdown.progress(remaining: vibration.remaining(at: time), delay: idleSeconds)
+    }
+
     func dimNow() {
         guard active, !authenticating else { return }
         countdown.dimNow(at: ProcessInfo.processInfo.systemUptime)
@@ -206,6 +281,7 @@ final class DimMode {
     }
 
     private func wake() {
+        stopVibration()
         countdown.wake()
         dimProgress = authenticating ? nil : 1
         awake = true
@@ -214,14 +290,20 @@ final class DimMode {
     }
 
     private func tick() {
+        updateLight()
         let uptime = ProcessInfo.processInfo.systemUptime
         let idle = min(IdleMonitor.secondsSinceLastInput(), uptime - lastWake)
         let remaining = countdown.remaining(at: uptime, idle: idle, delay: idleSeconds)
-        dimProgress = authenticating ? nil : IdleCountdown.progress(remaining: remaining, delay: idleSeconds)
         let newValue = authenticating || remaining > 0
         if newValue != awake {
+            if newValue { stopVibration() } else { dimProgress = nil }
             awake = newValue
             NSCursor.setHiddenUntilMouseMoves(!awake)
+        }
+        if awake {
+            dimProgress = authenticating ? nil : IdleCountdown.progress(remaining: remaining, delay: idleSeconds)
+        } else {
+            checkVibration(at: uptime)
         }
     }
 
@@ -249,6 +331,9 @@ final class DimMode {
 
     private func finish() {
         active = false
+        screenSleeping = false
+        sessionInactive = false
+        stopVibration()
         if guarded {
             guarded = false
             NSApp.presentationOptions = oldPresentation

@@ -6,6 +6,12 @@ struct MeetingsView: View {
 
     var body: some View {
         AgendaView(overlay: false)
+            .task {
+                while !Task.isCancelled {
+                    if !model.dim.active { model.dim.updateLight() }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { break }
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button { Task { await model.retry() } } label: {
@@ -83,7 +89,7 @@ struct AgendaView: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 6)
                     }
-                    if !empty || model.statusLine != nil || model.isSigningIn || model.dim.guarded || model.dim.cameraStatus != nil {
+                    if !empty || model.statusLine != nil || model.isSigningIn || model.dim.guarded || model.dim.cameraStatus != nil || (overlay && model.dim.vibrationEnabled) {
                         footer(now: now)
                             .padding(.horizontal, 8)
                             .padding(.vertical, overlay ? 26 : 15)
@@ -147,6 +153,10 @@ struct AgendaView: View {
 
     private func footer(now: Date) -> some View {
         HStack(spacing: 10) {
+            if overlay && model.dim.vibrationEnabled {
+                Label(model.dim.vibrationUnavailable ? "Vibration unavailable" : "Wake on vibration", systemImage: "waveform")
+                    .foregroundStyle(Instrument.muted)
+            }
             if overlay && model.dim.guarded {
                 Label("Guarded", systemImage: "lock.shield.fill").foregroundStyle(mint)
                 if let status = model.dim.cameraStatus { Text(status) }
@@ -206,7 +216,7 @@ struct Spotlight: View {
         VStack(spacing: 0) {
             if let meeting {
                 let live = meeting.isLive(at: now)
-                let accent = live ? mint : gold
+                let accent = model.dim.light.digitColor ?? (live ? mint : gold)
                 let reading = CounterReading(interval: (live ? meeting.end : meeting.start).timeIntervalSince(now))
                 Text(live ? "Live · ends in" : "Starts in")
                     .font(.system(size: max(14, 26 * scale), weight: .semibold))

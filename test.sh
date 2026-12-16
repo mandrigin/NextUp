@@ -2,5 +2,5 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build
-swiftc -swift-version 6 -o build/nextup-tests NextUp/Google/*.swift NextUp/Models.swift NextUp/Support/{RelativeTime,Glance,LiveMeeting,MotionDetector,AgendaCache,PrivateFile,LockAudio,PowerKeeper}.swift Tests/main.swift
+swiftc -swift-version 6 -o build/nextup-tests NextUp/Google/*.swift NextUp/Models.swift NextUp/Support/{RelativeTime,Glance,LiveMeeting,MotionDetector,VibrationWake,AgendaCache,PrivateFile,LockAudio,PowerKeeper}.swift Tests/main.swift
 build/nextup-tests

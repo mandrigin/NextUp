@@ -9,37 +9,40 @@ struct DimOverlayView: View {
             Color.black.ignoresSafeArea()
             if model.dim.awake {
                 AgendaView(overlay: true)
-                    .overlay(alignment: .bottom) {
-                        if let progress = model.dim.dimProgress {
-                            GeometryReader { geometry in
-                                ZStack(alignment: .leading) {
-                                    Rectangle().fill(Color(hex: "4A4034"))
-                                    Rectangle().fill(Color(hex: "FFAA49"))
-                                        .frame(width: geometry.size.width * progress)
-                                        .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
-                                }
-                            }
-                            .frame(height: 10)
-                            .accessibilityLabel("Dimming in \(Int(ceil(progress * Double(model.dim.idleSeconds)))) seconds")
-                            .allowsHitTesting(false)
-                        }
-                    }
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let now = context.date
-                    let glance = Glance(meetings: model.meetings, now: now)
-                    let event = glance.featured
-                    let intensity = event.map {
-                        Glance.intensity(secondsToStart: $0.start.timeIntervalSince(now), leadMinutes: model.dim.leadMinutes, faint: model.dim.faint)
-                    } ?? (model.dim.faint ? 0.13 : 0)
-                    if let event, intensity > 0 {
-                        GeometryReader { geometry in
+                    let dim = model.dim
+                    let time = ProcessInfo.processInfo.systemUptime
+                    let event = Glance(meetings: model.meetings, now: now).featured
+                    let scheduled = event.map {
+                        Glance.intensity(secondsToStart: $0.start.timeIntervalSince(now), leadMinutes: dim.leadMinutes, faint: dim.faint)
+                    } ?? 0
+                    let intensity = dim.vibration.intensity(at: time, scheduled: scheduled, light: dim.light)
+                    GeometryReader { geometry in
+                        if intensity > 0 {
                             Spotlight(meeting: event, now: now, size: geometry.size, idle: true)
-                                .opacity(intensity)
                         }
-                        .padding(48)
+                    }
+                    .padding(48)
+                    .opacity(intensity)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: intensity)
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let progress = model.dim.dimProgress {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Color(hex: "4A4034"))
+                        Rectangle().fill(Instrument.amber)
+                            .frame(width: geometry.size.width * progress)
+                            .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
                     }
                 }
+                .frame(height: 10)
+                .opacity(model.dim.awake ? 1 : model.dim.light.brightness)
+                .accessibilityLabel("Dimming in \(Int(ceil(progress * Double(model.dim.idleSeconds)))) seconds")
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: model.dim.awake ? 0.12 : 0.6), value: model.dim.awake)
