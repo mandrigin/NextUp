@@ -10,11 +10,17 @@ xcodebuild -quiet -project NextUp.xcodeproj -scheme NextUp -configuration Releas
 app="$work/DerivedData/Build/Products/Release/NextUp.app"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 file="NextUp-$version-macOS-universal.zip"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/NextUp"
+architectures="$(lipo -archs "$app/Contents/MacOS/NextUp")"
+for target in arm64 x86_64; do
+    if [[ " $architectures " != *" $target "* ]]; then
+        echo "Missing $target in $architectures" >&2
+        exit 1
+    fi
+done
 codesign --verify --deep --strict "$app"
 mkdir "$work/archive"
 ditto --noextattr --noqtn "$app" "$work/archive/NextUp.app"
-cp LICENSE README.md "$work/archive/"
+cp LICENSE "$work/archive/"
 ditto -c -k --norsrc --noextattr --noqtn "$work/archive" "$work/$file"
 ditto -x -k "$work/$file" "$work/unpacked"
 codesign --verify --deep --strict "$work/unpacked/NextUp.app"
