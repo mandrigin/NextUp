@@ -1,0 +1,406 @@
+import Foundation
+
+var failures = 0
+
+@MainActor
+func check(_ condition: Bool, _ name: String, detail: String = "") {
+    if condition {
+        print("ok    \(name)")
+    } else {
+        failures += 1
+        print("FAIL  \(name) \(detail)")
+    }
+}
+
+final class Counter: @unchecked Sendable { var n = 0 }
+
+final class MockURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
+    nonisolated(unsafe) static var requests: [URLRequest] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        var request = request
+        if let stream = request.httpBodyStream { request.httpBody = stream.readFully() }
+        Self.requests.append(request)
+        guard let handler = Self.handler, let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        let (status, data) = handler(request)
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+extension InputStream {
+    func readFully() -> Data {
+        open()
+        defer { close() }
+        var data = Data()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 65536)
+        defer { buffer.deallocate() }
+        while hasBytesAvailable {
+            let count = read(buffer, maxLength: 65536)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+}
+
+func mockSession() -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    return URLSession(configuration: config)
+}
+
+let clientJSON = #"{"installed":{"client_id":"123.apps.googleusercontent.com","project_id":"p","auth_uri":"https://accounts.google.com/o/oauth2/v2/auth","token_uri":"https://oauth2.googleapis.com/token","auth_provider_x509_cert_url":"https://x","client_secret":"se+kr/et=","redirect_uris":["http://localhost"]}}"#
+let client = try OAuthClient.parse(Data(clientJSON.utf8))
+let auth = GoogleAuth(client: client, session: mockSession())
+for replace in ["accounts.google.com", "oauth2.googleapis.com"] {
+    let wrongHost = clientJSON.replacingOccurrences(of: replace, with: "example.invalid")
+    check((try? OAuthClient.parse(Data(wrongHost.utf8))) == nil, "reject non-Google OAuth host replacing \(replace)")
+}
+let webClient = clientJSON.replacingOccurrences(of: "installed", with: "web")
+check((try? OAuthClient.parse(Data(webClient.utf8))) == nil, "reject web clients")
+
+// PKCE
+let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+check(pkce.challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "PKCE RFC 7636 vector")
+let generated = PKCE.generate()
+check((43...128).contains(generated.verifier.count), "PKCE verifier length", detail: "\(generated.verifier.count)")
+do {
+    _ = try OAuthClient.parse(Data(#"{"type":"service_account","project_id":"p"}"#.utf8))
+    check(false, "service account file rejected")
+} catch {
+    check(true, "service account file rejected")
+}
+
+// form encoding
+let body = String(data: GoogleAuth.formBody(["a": "x+y/z=", "code": "4/0Ab5+x"]), encoding: .utf8)!
+check(body == "a=x%2By%2Fz%3D&code=4%2F0Ab5%2Bx", "form body encoding", detail: body)
+
+// authorization URL
+let authURL = auth.authorizationURL(redirectURI: "http://127.0.0.1:45678", state: "st", pkce: pkce)
+let items = URLComponents(url: authURL, resolvingAgainstBaseURL: false)!.queryItems!
+func q(_ name: String) -> String? { items.first { $0.name == name }?.value }
+check(
+    authURL.host == "accounts.google.com" && q("redirect_uri") == "http://127.0.0.1:45678" && q("code_challenge") == pkce.challenge
+        && q("code_challenge_method") == "S256" && q("access_type") == "offline" && q("state") == "st"
+        && q("scope") == GoogleAuth.calendarScope && (q("prompt") ?? "").contains("consent"),
+    "authorization URL", detail: authURL.absoluteString
+)
+
+// loopback listener
+do {
+    let listener = LoopbackRedirectListener(expectedState: "good")
+    try await listener.start()
+    check(listener.redirectURI.hasPrefix("http://127.0.0.1:"), "redirect uri", detail: listener.redirectURI)
+    let port = listener.port
+    let lsof = Process()
+    lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+    lsof.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN"]
+    let pipe = Pipe()
+    lsof.standardOutput = pipe
+    try? lsof.run()
+    lsof.waitUntilExit()
+    let lsofOut = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    check(lsofOut.contains("127.0.0.1:\(port)") && !lsofOut.contains("*:\(port)"), "listener bound to 127.0.0.1 only", detail: lsofOut)
+
+    let waiter = Task { try await listener.waitForResult(timeout: 30) }
+    try await Task.sleep(for: .milliseconds(300))
+    let (_, badResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/?state=bad&code=nope")!)
+    check((badResponse as? HTTPURLResponse)?.statusCode == 400, "bad state -> 400")
+    try await Task.sleep(for: .milliseconds(300))
+    let (good, goodResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/?state=good&code=abc%2Fdef&scope=cal")!)
+    check((goodResponse as? HTTPURLResponse)?.statusCode == 200 && (String(data: good, encoding: .utf8) ?? "").contains("signed in"), "good state -> 200 page")
+    let result = try await waiter.value
+    check(result == .code("abc/def"), "code delivered to waiter", detail: "\(result)")
+} catch {
+    check(false, "loopback code flow", detail: "\(error)")
+}
+
+do {
+    let listener = LoopbackRedirectListener(expectedState: "s")
+    try await listener.start()
+    let waiter = Task { try await listener.waitForResult(timeout: 30) }
+    try await Task.sleep(for: .milliseconds(200))
+    _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(listener.port)/?state=s&error=access_denied&error_description=User+denied")!)
+    let result = try await waiter.value
+    check(result == .error("access_denied — User denied"), "error callback", detail: "\(result)")
+} catch {
+    check(false, "loopback error flow", detail: "\(error)")
+}
+
+do {
+    let listener = LoopbackRedirectListener(expectedState: "t")
+    try await listener.start()
+    do {
+        _ = try await listener.waitForResult(timeout: 1)
+        check(false, "timeout")
+    } catch OAuthError.timedOut {
+        check(true, "timeout")
+    }
+} catch {
+    check(false, "timeout", detail: "\(error)")
+}
+
+do {
+    let listener = LoopbackRedirectListener(expectedState: "c")
+    try await listener.start()
+    let waiter = Task { try await listener.waitForResult(timeout: 30) }
+    try await Task.sleep(for: .milliseconds(200))
+    waiter.cancel()
+    do {
+        _ = try await waiter.value
+        check(false, "cancel")
+    } catch OAuthError.cancelled {
+        check(true, "cancel -> OAuthError.cancelled")
+    }
+} catch {
+    check(false, "cancel", detail: "\(error)")
+}
+
+// token exchange
+MockURLProtocol.handler = { _ in
+    (200, Data(#"{"access_token":"AT","expires_in":3599,"refresh_token":"RT","scope":"s","token_type":"Bearer"}"#.utf8))
+}
+MockURLProtocol.requests = []
+let tokens = try await auth.exchangeCode("4/0Ab", redirectURI: "http://127.0.0.1:45678", pkce: pkce)
+check(tokens.accessToken == "AT" && tokens.refreshToken == "RT" && tokens.expiresIn == 3599, "token exchange decode")
+let tokenRequest = MockURLProtocol.requests.last!
+let tokenBody = String(data: tokenRequest.httpBody ?? Data(), encoding: .utf8) ?? ""
+check(
+    tokenRequest.httpMethod == "POST" && tokenRequest.url?.absoluteString == "https://oauth2.googleapis.com/token"
+        && (tokenRequest.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("application/x-www-form-urlencoded"),
+    "token request shape"
+)
+check(
+    tokenBody.contains("grant_type=authorization_code") && tokenBody.contains("code=4%2F0Ab") && tokenBody.contains("code_verifier=\(pkce.verifier)")
+        && tokenBody.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A45678") && tokenBody.contains("client_secret=se%2Bkr%2Fet%3D")
+        && tokenBody.contains("client_id=123.apps.googleusercontent.com"),
+    "token request body", detail: tokenBody
+)
+
+MockURLProtocol.handler = { _ in (400, Data(#"{"error":"invalid_grant","error_description":"Bad Request"}"#.utf8)) }
+do {
+    _ = try await auth.exchangeCode("x", redirectURI: "r", pkce: pkce)
+    check(false, "invalid_grant -> auth failure")
+} catch let error as OAuthError {
+    check(error.isAuthFailure, "invalid_grant -> auth failure", detail: error.localizedDescription)
+}
+
+// account session: 401 -> refresh -> retry, caching
+let tokenCalls = Counter()
+let eventsJSON = #"{"items":[{"id":"1","summary":"Weekly sync","status":"confirmed","start":{"dateTime":"2026-12-14T10:30:00+01:00"},"end":{"dateTime":"2026-12-14T11:00:00+01:00"},"attendees":[{"email":"me@example.com","responseStatus":"accepted","self":true}]},{"id":"2","summary":"Cancelled","status":"cancelled","start":{"dateTime":"2026-12-14T12:00:00+01:00"},"end":{"dateTime":"2026-12-14T12:30:00+01:00"}},{"id":"3","summary":"Declined","start":{"dateTime":"2026-12-14T13:00:00+01:00"},"end":{"dateTime":"2026-12-14T13:30:00+01:00"},"attendees":[{"email":"me@example.com","responseStatus":"declined","self":true}]},{"id":"4","summary":"Lunch block","transparency":"transparent","start":{"dateTime":"2026-12-14T13:00:00+01:00"},"end":{"dateTime":"2026-12-14T14:00:00+01:00"}},{"id":"5","summary":"All-day off","start":{"date":"2026-12-14"},"end":{"date":"2026-12-15"}},{"id":"6","summary":"Client call","eventType":"default","htmlLink":"https://x","start":{"dateTime":"2026-12-14T15:00:00+01:00"},"end":{"dateTime":"2026-12-14T15:45:00+01:00"}},{"id":"7","summary":"Working location: Home","eventType":"workingLocation","start":{"dateTime":"2026-12-14T09:00:00+01:00"},"end":{"dateTime":"2026-12-14T17:00:00+01:00"}},{"id":"8","summary":"Focus time","eventType":"focusTime","start":{"dateTime":"2026-12-14T16:00:00Z"},"end":{"dateTime":"2026-12-14T17:00:00Z"}},{"id":"9","summary":"","start":{"dateTime":"2026-12-14T18:00:00+01:00"},"end":{"dateTime":"2026-12-14T18:15:00+01:00"}}]}"#
+MockURLProtocol.handler = { request in
+    let url = request.url!
+    if url.path.hasSuffix("/token") {
+        tokenCalls.n += 1
+        return (200, Data(#"{"access_token":"AT\#(tokenCalls.n)","expires_in":3599,"token_type":"Bearer"}"#.utf8))
+    }
+    if url.path.hasSuffix("/calendarList") {
+        return (200, Data(##"{"items":[{"id":"me@example.com","summary":"Me","primary":true,"backgroundColor":"#9fc6e7","selected":true,"accessRole":"owner"},{"id":"team@group.calendar.google.com","summary":"Team","backgroundColor":"#fad165","accessRole":"reader","selected":false}],"nextSyncToken":"x"}"##.utf8))
+    }
+    if url.path.contains("/calendars/shared@group.calendar.google.com") && !url.path.contains("/events") {
+        return (200, Data(#"{"id":"shared@group.calendar.google.com","summary":"Shared team"}"#.utf8))
+    }
+    if url.path.contains("/calendars/") && !url.path.contains("/events") {
+        return (404, Data(#"{"error":{"code":404,"message":"Calendar not found","status":"NOT_FOUND"}}"#.utf8))
+    }
+    if url.path.contains("/events") {
+        if request.value(forHTTPHeaderField: "Authorization") == "Bearer AT1" {
+            return (401, Data(#"{"error":{"code":401,"message":"Invalid Credentials","status":"UNAUTHENTICATED"}}"#.utf8))
+        }
+        return (200, Data(eventsJSON.utf8))
+    }
+    return (404, Data())
+}
+let accountSession = GoogleAccountSession(account: "me@example.com", auth: auth, refreshToken: "RT")
+let calendars = try await accountSession.calendars()
+check(
+    calendars.count == 2 && calendars[0].isPrimary && calendars[0].account == "me@example.com" && calendars[0].isSelectedInGoogle && !calendars[1].isSelectedInGoogle,
+    "calendarList decode"
+)
+check(tokenCalls.n == 1, "one token refresh after calendarList")
+let epoch = Date(timeIntervalSince1970: 0)
+let far = Date(timeIntervalSince1970: 2_000_000_000)
+let events = try await accountSession.events(calendarID: "#holiday@group.v.calendar.google.com", from: epoch, to: far)
+check(events.count == 9 && tokenCalls.n == 2, "401 -> refresh -> retry", detail: "\(events.count) events, \(tokenCalls.n) token calls")
+let eventsRequest = MockURLProtocol.requests.last!
+check(eventsRequest.url?.absoluteString.contains("/calendars/%23holiday%40group.v.calendar.google.com/events?") == true, "calendar id percent-encoded", detail: eventsRequest.url?.absoluteString ?? "")
+let query = eventsRequest.url?.query ?? ""
+check(query.contains("singleEvents=true") && query.contains("orderBy=startTime") && query.contains("timeMin=1970-01-01T00"), "events query", detail: query)
+_ = try await accountSession.events(calendarID: "me@example.com", from: epoch, to: far)
+check(tokenCalls.n == 2, "access token cached")
+
+let from = GoogleDate.parse("2026-12-14T00:00:00+01:00")!
+let to = GoogleDate.parse("2026-12-15T00:00:00+01:00")!
+let loaded = await MeetingLoader.load(sessions: [accountSession], calendars: calendars, selected: Set(calendars.map(\.id)), from: from, to: to)
+check(loaded.errors.isEmpty, "loader: no errors")
+check(loaded.meetings.map(\.title) == ["Weekly sync", "Client call", "Focus time", "Busy"], "filtering + sorting + untitled -> Busy", detail: loaded.meetings.map(\.title).description)
+check(loaded.meetings.count == 4, "dedupe across calendars")
+
+check(GoogleDate.parse("2026-12-14T16:00:00Z")!.timeIntervalSince1970 == GoogleDate.parse("2026-12-14T17:00:00+01:00")!.timeIntervalSince1970, "date offsets")
+check(GoogleDate.parse("2026-12-14T16:00:00.123Z") != nil, "date fractional seconds")
+check(GoogleDate.string(epoch) == "1970-01-01T00:00:00Z", "date string")
+
+let store = TokenStore(service: "com.mandrigin.NextUp.selftest.\(UUID().uuidString)")
+try store.setRefreshToken("tok1", for: "a@example.com")
+try store.setRefreshToken("tok2", for: "b@example.com")
+check(store.accounts() == ["a@example.com", "b@example.com"], "keychain list")
+try store.setRefreshToken("tok1-updated", for: "a@example.com")
+check(store.refreshToken(for: "a@example.com") == "tok1-updated", "keychain update")
+store.removeRefreshToken(for: "a@example.com")
+store.removeRefreshToken(for: "b@example.com")
+check(store.accounts().isEmpty, "keychain cleanup")
+
+check(RelativeTime.duration(12) == "12 min" && RelativeTime.duration(80) == "1 h 20 min" && RelativeTime.duration(120) == "2 h", "durations")
+let now = Date(timeIntervalSince1970: 1_800_000_000)
+check(RelativeTime.until(now.addingTimeInterval(12 * 60 + 20), now: now) == "in 12 min", "relative until")
+
+// calendar references
+func ref(_ s: String) -> String? { CalendarReference.calendarID(from: s) }
+check(ref("abc@group.calendar.google.com") == "abc@group.calendar.google.com", "ref: raw id")
+check(ref("  #contacts@group.v.calendar.google.com ") == "#contacts@group.v.calendar.google.com", "ref: contacts id")
+check(ref("https://calendar.google.com/calendar/u/0?cid=bWVAZXhhbXBsZS5jb20") == "me@example.com", "ref: cid base64")
+check(ref("https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/public/basic.ics") == "abc@group.calendar.google.com", "ref: ical link")
+check(ref("webcal://calendar.google.com/calendar/ical/abc@group.calendar.google.com/private-xyz/basic.ics") == "abc@group.calendar.google.com", "ref: webcal link")
+check(ref("https://calendar.google.com/calendar/render?cid=abc%40group.calendar.google.com") == "abc@group.calendar.google.com", "ref: cid raw")
+check(ref("hello world") == nil && ref("https://example.com/foo") == nil && ref("") == nil && ref("not-a-link") == nil, "ref: rejects junk")
+let shared = try await accountSession.calendar(id: "shared@group.calendar.google.com")
+check(shared.summary == "Shared team", "calendars.get decode")
+do {
+    _ = try await accountSession.calendar(id: "missing@group.calendar.google.com")
+    check(false, "calendars.get 404 -> OAuthError.api(404)")
+} catch OAuthError.api(404, _) {
+    check(true, "calendars.get 404 -> OAuthError.api(404)")
+}
+
+import CoreAudio
+let zero = now
+func item(_ id: String, _ minutes: Int) -> Meeting {
+    Meeting(id: id, title: id, start: zero.addingTimeInterval(Double(minutes * 60)),
+            end: zero.addingTimeInterval(Double((minutes + 30) * 60)), calendarName: "Work",
+            calendarColor: "#ffffff", account: calendars[0].account)
+}
+let active = item("active", -5)
+let next = item("next", 12)
+let later = item("later", 240)
+let glance = Glance(meetings: [active, next, later], now: now)
+check(glance.featured == next && glance.visible.count == 2, "upcoming priority and 4h boundary")
+check(Glance(meetings: [later], now: now).featured == nil, "a later meeting keeps the four-hour window clear")
+check(Glance(meetings: [later], now: now.addingTimeInterval(1)).featured == later, "meeting returns when it enters the window")
+check(Glance(meetings: [active, next], now: next.start).featured == next, "feature just-started call")
+check(Glance(meetings: [active], now: active.end).visible.isEmpty, "hide ended")
+check(RelativeTime.countdown(to: now.addingTimeInterval(7.9), now: now) == "0:08", "no zero-minute countdown")
+func intensity(_ seconds: Double) -> Double {
+    Glance.intensity(secondsToStart: seconds, leadMinutes: 30, faint: false)
+}
+check(intensity(2000) == 0 && intensity(1800) == 0, "black outside lead time")
+check(intensity(900) == 0.5 && intensity(0) == 1 && intensity(-60) == 0, "brightness at midpoint, start and fade")
+check((1...1800).allSatisfy { intensity(Double($0)) < intensity(Double($0 - 1)) }, "every second brighter")
+var detector = MotionDetector()
+let grid = [Int](repeating: 90, count: 100)
+check(!detector.observe(grid, threshold: 22), "motion baseline")
+check(!detector.observe(grid.map { $0 + 40 }, threshold: 22), "ignore uniform exposure")
+var changed = grid
+for index in 0..<12 { changed[index] = 180 }
+check(!detector.observe(changed, threshold: 22) && detector.observe(grid, threshold: 22), "two changes trigger motion")
+var cache = AgendaCache(calendars: calendars)
+let primary = CalendarKey(calendars[0])
+let secondary = CalendarKey(calendars[1])
+cache.apply(MeetingLoadResult(successful: [primary: [active], secondary: [next]]), at: now)
+cache.apply(MeetingLoadResult(), at: now.addingTimeInterval(10))
+check(cache.meetings == [active, next] && cache.lastUpdated == now, "failed fetch keeps last good snapshot")
+cache.apply(MeetingLoadResult(successful: [secondary: [later]]), at: now.addingTimeInterval(20))
+check(cache.meetings == [active, later] && cache.lastUpdated == now, "partial sync updates only successful calendars")
+let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try cache.save(to: path)
+cache = AgendaCache.read(from: path)
+check(cache.meetings == [active, later], "offline restart")
+let attributes = try FileManager.default.attributesOfItem(atPath: path.path)
+check((attributes[.posixPermissions] as? Int) == 0o600, "private cache permissions")
+cache.apply(MeetingLoadResult(successful: [primary: []]), at: now)
+check(cache.meetings == [later], "successful empty calendar clears stale events")
+cache.retain(accounts: [calendars[0].account], selected: [primary.id], now: now)
+check(cache.meetings.isEmpty, "deselected calendar removed")
+cache.retain(accounts: [], selected: [], now: now)
+try cache.save(to: path)
+check(!FileManager.default.fileExists(atPath: path.path), "sign out clears local snapshot")
+final class TestAudio: AudioControls {
+    var outputs: Set<UInt32> = [1, 2]
+    var muted: [UInt32: UInt32] = [1: 0, 2: 1, 3: 0]
+    var volume: UInt32 = Float(0.36).bitPattern
+    func read(_ device: UInt32, _ selector: UInt32) -> UInt32? {
+        if selector == kAudioDevicePropertyMute { return muted[device] }
+        return device == 4 ? volume : nil
+    }
+    func write(_ device: UInt32, _ selector: UInt32, _ value: UInt32) -> Bool {
+        if selector == kAudioDevicePropertyMute { muted[device] = value }
+        else { volume = value }
+        return true
+    }
+}
+let devices = TestAudio()
+var audio = LockAudio(hardware: devices)
+check(audio.silence() && devices.muted[1] == 1, "lock mutes")
+devices.outputs = [3, 4]
+check(audio.silence() && devices.muted[3] == 1 && devices.volume == 0, "audio route change and volume fallback")
+audio.restore()
+check(devices.muted == [1: 0, 2: 1, 3: 0] && devices.volume == Float(0.36).bitPattern, "unlock preserves prior mute and volume")
+devices.outputs = [5]
+check(!audio.silence(), "unsupported output warning")
+final class TestSource { var plugged = false }
+let source = TestSource()
+let keeper = PowerKeeper(powerSource: { source.plugged }, assertion: { enabled, id, _, _ in
+    id = enabled ? 1 : 0
+    return enabled
+})
+keeper.showingAgenda = true
+check(!keeper.systemHeld && !keeper.displayHeld, "no sleep prevention on battery")
+source.plugged = true
+keeper.update()
+check(keeper.systemHeld && keeper.displayHeld, "AC and dim holds display and system")
+keeper.showingAgenda = false
+check(keeper.systemHeld && !keeper.displayHeld, "AC and lock keeps system awake only")
+source.plugged = false
+keeper.update()
+check(!keeper.systemHeld && !keeper.displayHeld, "unplug releases both")
+keeper.stop()
+var hidden = LiveDismissals()
+check(!hidden.dismiss(next, at: now), "future meeting cannot be dismissed")
+check(!hidden.dismiss(active, at: active.end), "ended meeting cannot be dismissed")
+check(hidden.dismiss(active, at: now), "dismiss live meeting")
+hidden.prune([active, next], at: now.addingTimeInterval(10))
+check(hidden.contains(active) && !hidden.contains(next), "refresh retains only dismissed occurrence")
+check(!hidden.contains(item("active", 45)), "same ID rescheduled is visible")
+hidden.undo()
+check(!hidden.contains(active), "undo swipe")
+var horizontal = MeetingSwipe()
+check(horizontal.move(dx: -80, dy: 4) && horizontal.ready, "left swipe clears")
+check(horizontal.move(dx: 60, dy: 1) && !horizontal.ready, "reversing cancels")
+var right = MeetingSwipe()
+check(right.move(dx: 73, dy: -5) && right.ready, "right swipe clears")
+var vertical = MeetingSwipe()
+check(!vertical.move(dx: 4, dy: 12) && !vertical.move(dx: 100, dy: 2) && !vertical.ready, "vertical scroll never dismisses")
+var timer = IdleCountdown()
+timer.dimNow(at: 10)
+check(timer.remaining(at: 11, idle: 0.9, delay: 15) == 0, "dismiss bypasses idle timer")
+check(timer.remaining(at: 12, idle: 0, delay: 15) == 15, "new movement wakes")
+check(IdleCountdown.progress(remaining: 15, delay: 15) == 1 && IdleCountdown.progress(remaining: 14, delay: 15) != nil, "bar visible from the first frame")
+check(IdleCountdown.progress(remaining: 60, delay: 120) == 0.5 && IdleCountdown.progress(remaining: 0, delay: 15) == nil, "bar scales to configured idle interval")
+check(CounterReading(interval: 60).label == "1:00" && CounterReading(interval: 0.1).label == "0:01", "counter boundary and last second")
+check(CounterReading(interval: 3600).label == "1 h" && CounterReading(interval: 4980).label == "1 h 23 min", "hours and minutes")
+check(CounterReading(interval: 120.01).label == "2 min" && CounterReading(interval: 120).label == "2:00" && CounterReading(interval: 119).label == "1:59", "exact two minute switch")
+check(CounterReading(interval: 1370).label == "23 min" && CounterReading(interval: 1389).label == "23 min", "stable minutes outside final two minutes")
+check(CounterReading(interval: -1).label == "0:00", "counter clamps after start")
+print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
+exit(failures == 0 ? 0 : 1)

@@ -1,0 +1,23 @@
+# Build products and per-developer Xcode state
+/build/
+/dist/
+/DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcworkspace/
+*.app/
+*.dSYM/
+*.xcarchive/
+.DS_Store
+# Local signing and Google configuration
+/Local.xcconfig
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.provisionprofile
+*.cer
+.env*
+*.json
+*.ics
+*.log

@@ -1,0 +1,4 @@
+// Anyone can build locally without an Apple developer account.
+// Local overrides are intentionally excluded from the repository.
+CODE_SIGN_IDENTITY = -
+#include? "Local.xcconfig"

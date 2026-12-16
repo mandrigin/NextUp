@@ -1,0 +1,22 @@
+#!/bin/bash
+# Build an ad-hoc signed universal ZIP from a clean checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p dist build
+work="$(mktemp -d "$PWD/build/package.XXXXXX")"
+xcodebuild -quiet -project NextUp.xcodeproj -scheme NextUp -configuration Release \
+    -derivedDataPath "$work/DerivedData" -destination 'generic/platform=macOS' \
+    ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+app="$work/DerivedData/Build/Products/Release/NextUp.app"
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+file="NextUp-$version-macOS-universal.zip"
+lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/NextUp"
+codesign --verify --deep --strict "$app"
+mkdir "$work/archive"
+ditto --noextattr --noqtn "$app" "$work/archive/NextUp.app"
+cp LICENSE README.md "$work/archive/"
+ditto -c -k --norsrc --noextattr --noqtn "$work/archive" "$work/$file"
+ditto -x -k "$work/$file" "$work/unpacked"
+codesign --verify --deep --strict "$work/unpacked/NextUp.app"
+mv "$work/$file" dist/
+(cd dist && shasum -a 256 "$file" > "$file.sha256" && shasum -a 256 -c "$file.sha256")
