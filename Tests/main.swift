@@ -307,6 +307,65 @@ func intensity(_ seconds: Double) -> Double {
 check(intensity(2000) == 0 && intensity(1800) == 0, "black outside lead time")
 check(intensity(900) == 0.5 && intensity(0) == 1 && intensity(-60) == 0, "brightness at midpoint, start and fade")
 check((1...1800).allSatisfy { intensity(Double($0)) < intensity(Double($0 - 1)) }, "every second brighter")
+func invitation(_ attendees: String, day: Int = 14, free: Bool = false, id: String = "sync") throws -> GCalEvent {
+    let json = """
+    {"id":"\(id)","iCalUID":"series@example.com","summary":"Studio review","status":"confirmed",
+     "transparency":"\(free ? "transparent" : "opaque")",
+     "start":{"dateTime":"2026-12-\(day)T12:00:00Z"},"end":{"dateTime":"2026-12-\(day)T13:00:00Z"},
+     "attendees":[\(attendees)]}
+    """
+    return try JSONDecoder().decode(GCalEvent.self, from: Data(json.utf8))
+}
+let sharedOwner = #"{"self":true,"email":"other@example.com","responseStatus":"accepted"}"#
+let refused = try invitation(sharedOwner + #",{"email":"ME@example.com","responseStatus":"declined"}"#, free: true)
+let unanswered = try invitation(#"{"self":true,"responseStatus":"needsAction"}"#)
+let maybe = try invitation(#"{"email":"me@example.com","responseStatus":"tentative"}"#, free: true)
+let yes = try invitation(#"{"self":true,"responseStatus":"accepted"}"#)
+let otherDeclined = try invitation(#"{"self":true,"email":"other@example.com","responseStatus":"declined"}"#)
+let sharedCopy = try invitation(sharedOwner, id: "shared")
+let nextInstance = try invitation(sharedOwner, day: 15)
+check(refused.response(in: calendars[1]) == .declined, "my reply on a shared calendar wins over the calendar owner")
+check(otherDeclined.response(in: calendars[1]) == nil, "another person's decline is not my decline")
+let alternate = try invitation(#"{"email":"another@example.com","responseStatus":"declined"}"#)
+check(alternate.response(in: calendars[1], accounts: ["another@example.com"]) == .declined, "shared calendar checks linked accounts")
+check(unanswered.response(in: calendars[0]) == .needsAction, "confirmed event with no personal answer needs a reply")
+check(sharedCopy.response(in: calendars[1]) == nil, "no personal attendee entry leaves a shared event normal")
+var responses = MeetingLoadResult()
+responses.record([refused], in: calendars[0])
+responses.record([sharedCopy, nextInstance], in: calendars[1])
+check(responses.meetings.count == 1 && responses.meetings.first?.start == nextInstance.start?.value, "decline suppresses a duplicate but not the whole series")
+responses.record([unanswered], in: calendars[0])
+check(responses.meetings.first?.response == .needsAction && responses.meetings.first?.unconfirmed == true, "unanswered beats unknown shared copy")
+responses.record([maybe], in: calendars[0])
+check(responses.meetings.first?.response == .tentative && responses.meetings.first?.unconfirmed == true, "tentative RSVP is outlined even when marked free")
+responses.record([yes], in: calendars[0])
+check(responses.meetings.first?.response == .accepted && responses.meetings.first?.unconfirmed == false, "accepting restores solid digits")
+var saved = AgendaCache(calendars: calendars)
+saved.apply(responses, at: now)
+var partial = MeetingLoadResult()
+partial.record([refused], in: calendars[1])
+saved.apply(partial, at: now.addingTimeInterval(10))
+check(saved.meetings.isEmpty, "decline hides old accepted copy on offline primary")
+let savedAgain = try JSONDecoder().decode(AgendaCache.self, from: JSONEncoder().encode(saved))
+check(savedAgain.meetings.isEmpty, "declined copy stays hidden after restart")
+var revised = MeetingLoadResult()
+revised.record([maybe], in: calendars[0])
+saved.apply(revised, at: now.addingTimeInterval(20))
+check(saved.meetings.first?.response == .tentative, "newer tentative RSVP replaces stale rejection")
+let reloaded = try JSONDecoder().decode(AgendaCache.self, from: JSONEncoder().encode(saved))
+check(reloaded.meetings.first?.unconfirmed == true, "pending response survives a failed sync and restart")
+var pending = item("pending", 60)
+pending.response = .needsAction
+let reminder = Glance(meetings: [next, pending], now: now)
+check(reminder.featured == next && reminder.pendingReminder(at: now, leadMinutes: 30) == pending, "later reply prompt keeps the next meeting in place")
+pending.response = .declined
+check(Glance(meetings: [pending], now: now).visible.isEmpty, "no declined item can appear in the agenda")
+func inviteLight(_ minutes: Double, lead: Int = 30) -> Double {
+    Glance.intensity(secondsToStart: minutes * 60, leadMinutes: lead, faint: false, unconfirmed: true)
+}
+check(inviteLight(90) == 0 && inviteLight(60) == 0.5 && inviteLight(30) == 1 && inviteLight(15) == 1, "unconfirmed fades in one hour earlier")
+check(inviteLight(90, lead: 60) == 0.5 && inviteLight(5, lead: 5) == 1, "early brightness follows configured lead time")
+check(inviteLight(-1) == 0 && inviteLight(0) == 1, "unconfirmed keeps normal post-start fade")
 var detector = MotionDetector()
 let grid = [Int](repeating: 90, count: 100)
 check(!detector.observe(grid, threshold: 22), "motion baseline")

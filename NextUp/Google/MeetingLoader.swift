@@ -4,14 +4,15 @@ enum MeetingLoader {
     static let horizon: TimeInterval = 24 * 3600
 
     static func load(sessions: [GoogleAccountSession], calendars: [GCalCalendar], selected: Set<String>, from: Date, to: Date) async -> MeetingLoadResult {
+        let accounts = Set(sessions.map { $0.account.lowercased() })
         let wanted = calendars.filter { selected.contains($0.id) }
-        return await withTaskGroup(of: (GCalCalendar, Result<[Meeting], Error>).self) { group in
+        return await withTaskGroup(of: (GCalCalendar, Result<[GCalEvent], Error>).self) { group in
             for calendar in wanted {
                 guard let session = sessions.first(where: { $0.account == calendar.account }) else { continue }
                 group.addTask {
                     do {
                         let events = try await session.events(calendarID: calendar.id, from: from, to: to)
-                        return (calendar, .success(events.compactMap { $0.meeting(in: calendar) }))
+                        return (calendar, .success(events))
                     } catch {
                         return (calendar, .failure(error))
                     }
@@ -20,8 +21,8 @@ enum MeetingLoader {
             var result = MeetingLoadResult()
             for await (calendar, outcome) in group {
                 switch outcome {
-                case .success(let meetings):
-                    result.successful[CalendarKey(calendar)] = meetings
+                case .success(let events):
+                    result.record(events, in: calendar, accounts: accounts)
                 case .failure(let error):
                     result.errors.append(AccountError(
                         account: calendar.account,
@@ -34,24 +35,69 @@ enum MeetingLoader {
         }
     }
 
-    static func merge(_ meetings: [Meeting]) -> [Meeting] {
+    static func merge(_ meetings: [Meeting], excluding declined: Set<String> = []) -> [Meeting] {
         var seen = Set<String>()
+        var invitations = Set<String>()
         var unique: [Meeting] = []
-        for meeting in meetings.sorted(by: { ($0.start, $0.end, $0.title, $0.account, $0.id) < ($1.start, $1.end, $1.title, $1.account, $1.id) }) {
+        // Prefer a copy with an explicit reply over a shared copy with no RSVP.
+        let ranked = meetings.sorted {
+            func rank(_ event: Meeting) -> Int { event.response == .accepted ? 0 : (event.unconfirmed ? 1 : 2) }
+            return (rank($0), $0.account, $0.id) < (rank($1), $1.account, $1.id)
+        }
+        for meeting in ranked {
+            guard meeting.response != .declined else { continue }
+            if let id = meeting.invitationID {
+                guard !declined.contains(id), invitations.insert(id).inserted else { continue }
+            }
             let key = "\(meeting.title.lowercased())|\(meeting.start.timeIntervalSince1970)|\(meeting.end.timeIntervalSince1970)"
             if seen.insert(key).inserted { unique.append(meeting) }
         }
-        return unique
+        return unique.sorted { ($0.start, $0.end, $0.title, $0.account, $0.id) < ($1.start, $1.end, $1.title, $1.account, $1.id) }
+    }
+}
+
+extension MeetingLoadResult {
+    mutating func record(_ events: [GCalEvent], in calendar: GCalCalendar, accounts: Set<String> = []) {
+        var hidden = Set<String>()
+        let meetings = events.compactMap { event -> Meeting? in
+            let response = event.response(in: calendar, accounts: accounts)
+            if response == .declined {
+                // Suppress copies even if this calendar marks a declined event as free.
+                if let key = event.invitationID { hidden.insert(key) }
+                return nil
+            }
+            return event.meeting(in: calendar, response: response)
+        }
+        successful[CalendarKey(calendar)] = meetings
+        declined[CalendarKey(calendar)] = hidden
     }
 }
 
 extension GCalEvent {
-    func meeting(in calendar: GCalCalendar) -> Meeting? {
-        guard status != "cancelled" else { return nil }
+    // A recurring series shares an iCalUID. Only suppress the declined occurrence.
+    var invitationID: String? {
+        guard let date = originalStartTime?.value ?? start?.value else { return nil }
+        return "\(iCalUID ?? id)|\(date.timeIntervalSince1970)"
+    }
+
+    func response(in calendar: GCalCalendar, accounts: Set<String> = []) -> RSVP? {
+        // Google marks the calendar owner as "self", even on shared calendars.
+        // A shared calendar may be read through a different signed-in account.
+        let replies = attendees?.compactMap { person -> RSVP? in
+            let address = person.email?.lowercased() ?? ""
+            guard (calendar.isPrimary && person.isSelf == true) ||
+                  address == calendar.account.lowercased() || accounts.contains(address) else { return nil }
+            return person.responseStatus.flatMap(RSVP.init(rawValue:)) ?? .needsAction
+        } ?? []
+        if replies.contains(.declined) { return .declined }
+        if replies.contains(.accepted) { return .accepted }
+        return replies.first
+    }
+
+    fileprivate func meeting(in calendar: GCalCalendar, response: RSVP?) -> Meeting? {
+        guard status != "cancelled", eventType != "workingLocation", response != .declined else { return nil }
         guard let start = start?.value, let end = end?.value, end > start else { return nil }
-        guard transparency != "transparent" else { return nil }
-        guard eventType != "workingLocation" else { return nil }
-        if let me = attendees?.first(where: { $0.isSelf == true }), me.responseStatus == "declined" { return nil }
+        guard transparency != "transparent" || response?.label != nil else { return nil }
         let title = summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return Meeting(
             id: "\(calendar.id)/\(id)",
@@ -60,7 +106,9 @@ extension GCalEvent {
             end: end,
             calendarName: calendar.summary,
             calendarColor: calendar.backgroundColor,
-            account: calendar.account
+            account: calendar.account,
+            response: response,
+            invitationID: invitationID
         )
     }
 }

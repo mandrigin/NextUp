@@ -137,6 +137,11 @@ struct AgendaView: View {
                 .foregroundStyle(Instrument.muted)
                 .monospacedDigit()
             Rectangle().fill(Color(hex: item.calendarColor)).frame(width: 5, height: height * 0.45)
+            if let label = item.response?.label {
+                Text(label).font(.system(size: max(12, height * 0.22), weight: .semibold))
+                    .foregroundStyle(Instrument.ivory)
+                    .layoutPriority(1)
+            }
             Text(item.title).help(item.title + " · " + item.calendarName)
             Spacer(minLength: 0)
             Text(live ? "Live · " + RelativeTime.countdown(to: item.end, now: now) + " left" : "in " + RelativeTime.countdown(to: item.start, now: now))
@@ -218,16 +223,26 @@ struct Spotlight: View {
                 let live = meeting.isLive(at: now)
                 let accent = model.dim.light.digitColor ?? (live ? mint : gold)
                 let reading = CounterReading(interval: (live ? meeting.end : meeting.start).timeIntervalSince(now))
-                Text(live ? "Live · ends in" : "Starts in")
+                HStack(spacing: 14 * scale) {
+                    if let label = meeting.response?.label {
+                        Text(label)
+                            .foregroundStyle(Instrument.ivory)
+                            .padding(.horizontal, 12 * scale)
+                            .padding(.vertical, 3 * scale)
+                            .overlay { Capsule().stroke(Instrument.ivory, lineWidth: max(1, 1.5 * scale)) }
+                    }
+                    Text(live ? "Live · ends in" : "Starts in")
+                        .foregroundStyle(Instrument.muted)
+                }
                     .font(.system(size: max(14, 26 * scale), weight: .semibold))
-                    .foregroundStyle(Instrument.muted)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityHidden(true)
                     .padding(.bottom, 20 * scale)
 
-                DurationDisplay(reading: reading, color: accent, effects: phosphor)
+                DurationDisplay(reading: reading, color: accent, effects: phosphor, outlined: meeting.unconfirmed)
                     .frame(width: width * 0.92, height: height * 0.505)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel((live ? "Live, ends in " : "Starts in ") + reading.spoken)
+                    .accessibilityLabel((meeting.response?.label.map { $0 + ", " } ?? "") + (live ? "Live, ends in " : "Starts in ") + reading.spoken)
                     .padding(.bottom, 18 * scale)
 
                 Text(meeting.title)

@@ -11,7 +11,7 @@
   <a href="LICENSE">Apache 2.0</a>
 </p>
 
-**Nothing in the next hour? The screen stays completely black.** Set Dim Mode to one hour and the amber countdown gradually brightens as your next Google Calendar meeting approaches. When the meeting starts, the digits turn mint at full brightness.
+**The screen stays black between meetings.** With a one-hour lead time, a confirmed meeting fades into view over its final hour and reaches full brightness at the start. Invitations awaiting your reply get an extra hour so you have time to decide.
 
 ![With a one-hour lead time, the countdown is black at 60 minutes, 33% visible at 40 minutes, 67% at 20 minutes and fully visible at the start.](docs/dim-mode.png)
 
@@ -35,13 +35,18 @@ NextUp brings the next four hours from your Google calendars into one native Mac
 
 <sub>Both images use a fictional meeting, calendar and times.</sub>
 
-- **A quiet countdown.** Large amber digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting turns mint and counts down to its end.
-- **Multiple accounts.** Choose calendars across Google accounts or paste a shared calendar ID or link. Matching titles and times are combined. All-day, declined, cancelled, free and working-location events are filtered out.
+- **A quiet countdown.** Large digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting counts down to its end.
+- **Your RSVP at a glance.** Declined invitations disappear, including matching copies on shared calendars. Unanswered and tentative invitations have outlined digits and a status label. They start brightening an hour earlier and reach full brightness when the usual fade would begin. At the default setting, that means starting 90 minutes before the meeting and reaching full brightness 30 minutes before it.
+- **Wake on vibration.** On supported Apple silicon MacBooks, enable this in Display Settings to wake the countdown with a desk tap or footsteps. Sensitivity depends on your desk and floor. The accelerometer runs locally while dimmed. NextUp saves no samples and uses no microphone.
+- **Room light.** Digits shift from red to white as the room brightens. A vibration raises the display to 30–80% for the idle delay, preserving a brighter meeting countdown. Without a light reading, NextUp uses 55% for vibration and the amber and mint colors shown above.
+- **Multiple accounts.** Choose calendars across Google accounts or paste a shared calendar ID or link. Matching titles and times are combined. All-day, cancelled and working-location events are filtered out. Free events stay hidden unless they need a reply or are tentative.
 - **Dismiss with a swipe.** Swipe horizontally with two fingers over a live meeting. Release when the checkmark fills. Undo brings it back. Dismissals only affect this session and never edit Google Calendar.
 - **Dim Mode.** A bar drains over the idle delay. After 15 seconds of inactivity by default, the agenda fades according to how soon the next meeting starts. Adjust the idle delay and lead time, preview the fade or enable optional CRT effects.
 - **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Dim Mode. It saves no frames and sends no video.
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
 - **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery. The menu bar coffee cup reopens the agenda or quits the app.
+
+> The RSVP display, adaptive colors and vibration wake are available on `main`. [Build from source](#build-from-source) to use them with the current code. The v0.2.0 download predates these features.
 
 ## Install
 

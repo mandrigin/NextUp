@@ -2,6 +2,8 @@ import Foundation
 
 struct GCalEvent: Decodable, Sendable {
     let id: String
+    let iCalUID: String?
+    let originalStartTime: Time?
     let summary: String?
     let status: String?
     let transparency: String?
@@ -17,11 +19,12 @@ struct GCalEvent: Decodable, Sendable {
     }
 
     struct Attendee: Decodable, Sendable {
+        let email: String?
         let responseStatus: String?
         let isSelf: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case responseStatus
+            case email, responseStatus
             case isSelf = "self"
         }
     }

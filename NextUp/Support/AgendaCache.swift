@@ -14,6 +14,7 @@ struct AgendaCache: Codable {
     struct Snapshot: Codable {
         let updated: Date
         let meetings: [Meeting]
+        var declined: Set<String>?
     }
 
     var calendars: [GCalCalendar] = []
@@ -22,7 +23,7 @@ struct AgendaCache: Codable {
     // Missing means a failed request. A successful empty array really does clear a calendar.
     mutating func apply(_ result: MeetingLoadResult, at date: Date) {
         for (key, events) in result.successful {
-            snapshots[key] = Snapshot(updated: date, meetings: events)
+            snapshots[key] = Snapshot(updated: date, meetings: events, declined: result.declined[key])
         }
     }
 
@@ -34,7 +35,26 @@ struct AgendaCache: Codable {
         }
     }
 
-    var meetings: [Meeting] { MeetingLoader.merge(snapshots.values.flatMap(\.meetings)) }
+    var meetings: [Meeting] {
+        // An older copy from a failed calendar must not override a fresh RSVP.
+        var latest: [String: Date] = [:]
+        for snapshot in snapshots.values {
+            for id in snapshot.declined ?? [] { latest[id] = max(latest[id] ?? .distantPast, snapshot.updated) }
+            for event in snapshot.meetings where event.response != nil {
+                if let id = event.invitationID { latest[id] = max(latest[id] ?? .distantPast, snapshot.updated) }
+            }
+        }
+        var hidden = Set<String>()
+        var events: [Meeting] = []
+        for snapshot in snapshots.values {
+            hidden.formUnion((snapshot.declined ?? []).filter { latest[$0] == snapshot.updated })
+            events += snapshot.meetings.filter { event in
+                guard let id = event.invitationID, let date = latest[id] else { return true }
+                return snapshot.updated >= date
+            }
+        }
+        return MeetingLoader.merge(events, excluding: hidden)
+    }
     var lastUpdated: Date? { snapshots.values.map(\.updated).min() }
 
     static let location = ClientFile.installedLocation.deletingLastPathComponent()

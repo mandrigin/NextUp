@@ -21,6 +21,7 @@ struct Counter: View {
     let color: Color
     let effects: Bool
     var compactOnes = false
+    var outlined = false
 
     static func numberWidth(_ text: String) -> Double {
         text.reduce(0.0) { $0 + ($1 == "1" ? 0.27 : 0.70) }
@@ -80,14 +81,23 @@ struct Counter: View {
                     x += 70
                 }
             }
+            func drawSegments(_ canvas: inout GraphicsContext) {
+                if outlined {
+                    // Stroke inside the segment to keep the gaps between digits open.
+                    canvas.clip(to: lit)
+                    canvas.stroke(lit, with: .color(color), style: StrokeStyle(lineWidth: 5, lineJoin: .round))
+                } else {
+                    canvas.fill(lit, with: .color(color))
+                }
+            }
             if effects {
                 context.fill(unlit, with: .color(color.opacity(0.055)))
                 context.drawLayer { layer in
                     layer.addFilter(.shadow(color: color.opacity(0.45), radius: 5 * scale, options: .shadowOnly))
-                    layer.fill(lit, with: .color(color))
+                    drawSegments(&layer)
                 }
             }
-            context.fill(lit, with: .color(color))
+            drawSegments(&context)
         }
         .accessibilityHidden(true)
     }
@@ -116,13 +126,14 @@ struct DurationDisplay: View {
     let reading: CounterReading
     let color: Color
     let effects: Bool
+    var outlined = false
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             switch reading {
             case .precise:
-                Counter(text: reading.label, color: color, effects: effects)
+                Counter(text: reading.label, color: color, effects: effects, outlined: outlined)
             case let .coarse(hours, minutes):
                 let parts = [(hours, "h"), (minutes, "min")].filter { $0.0 > 0 }
                 let ratio = parts.reduce(0.0) { sum, part in
@@ -132,7 +143,7 @@ struct DurationDisplay: View {
                 HStack(alignment: .bottom, spacing: height * 0.21) {
                     ForEach(parts, id: \.1) { value, unit in
                         HStack(alignment: .bottom, spacing: height * 0.08) {
-                            Counter(text: String(value), color: color, effects: effects, compactOnes: true)
+                            Counter(text: String(value), color: color, effects: effects, compactOnes: true, outlined: outlined)
                                 .frame(width: height * Counter.numberWidth(String(value)), height: height)
                             Text(unit)
                                 .font(.system(size: height * 0.34, weight: .semibold, design: .rounded))
