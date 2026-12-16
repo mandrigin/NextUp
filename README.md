@@ -2,7 +2,7 @@
 
 <h1 align="center">NextUp</h1>
 
-<p align="center"><strong>A Google Calendar countdown you can read from across the room.</strong></p>
+<p align="center"><strong>A Mac countdown that brightens as your next meeting approaches.</strong></p>
 
 <p align="center">
   <a href="https://github.com/mandrigin/NextUp/releases/latest">Download for macOS</a> ·
@@ -11,15 +11,15 @@
   <a href="LICENSE">Apache 2.0</a>
 </p>
 
-![NextUp showing an amber 18-minute countdown to a private meeting](docs/countdown.png)
+**Nothing in the next hour? The screen stays completely black.** Set Dim Mode to one hour and the amber countdown gradually brightens as your next Google Calendar meeting approaches. When the meeting starts, the digits turn mint at full brightness.
 
-<sub>NextUp’s countdown view. The meeting title, calendar and times are fictional.</sub>
+![With a one-hour lead time, the countdown is black at 60 minutes, 33% visible at 40 minutes, 67% at 20 minutes and fully visible at the start.](docs/dim-mode.png)
 
-NextUp brings the next four hours from your Google calendars into one native Mac window. Pin it above your work or put it full screen on a spare display. When the day is clear, the screen stays nearly black.
+Press **⌘,** and set **Start brightening** to **60 minutes before**, then press **⌘D** to enter Dim Mode. The default is 30 minutes. NextUp fades the countdown itself and leaves your Mac’s brightness setting alone.
 
 ## While your agents work
 
-In a trusted space like your home office, use **Guarded Dim Mode** (⇧⌘D) as a visual replacement for the macOS Lock Screen. Your coding agents, builds and tests can keep running in the background while the agenda fades to black. It starts to brighten 30 minutes before your next meeting by default.
+In a trusted space like your home office, use **Guarded Dim Mode** (⇧⌘D) as a visual replacement for the macOS Lock Screen. Your coding agents, builds and tests can keep running in the background while the agenda fades to black.
 
 **Your Mac stays unlocked.** The guard deters casual use, and meeting details can still appear. Press **⌃⌘Q** to lock your Mac whenever you need to protect access.
 
@@ -29,10 +29,16 @@ Dim Mode is designed to help preserve your screen. Between meetings, the agenda 
 
 ## Features
 
+NextUp brings the next four hours from your Google calendars into one native Mac window. Pin it above your work or put it full screen on a spare display.
+
+![NextUp showing an amber 18-minute countdown to a private meeting](docs/countdown.png)
+
+<sub>Both images use a fictional meeting, calendar and times.</sub>
+
 - **A quiet countdown.** Large amber digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting turns mint and counts down to its end.
 - **Multiple accounts.** Choose calendars across Google accounts or paste a shared calendar ID or link. Matching titles and times are combined. All-day, declined, cancelled, free and working-location events are filtered out.
 - **Dismiss with a swipe.** Swipe horizontally with two fingers over a live meeting. Release when the checkmark fills. Undo brings it back. Dismissals only affect this session and never edit Google Calendar.
-- **Dim Mode.** A bar drains over the idle delay. The screen goes black after 15 seconds by default, then gradually brightens over the 30 minutes before the next meeting. Adjust both intervals, preview the fade or enable optional CRT effects.
+- **Dim Mode.** A bar drains over the idle delay. After 15 seconds of inactivity by default, the agenda fades according to how soon the next meeting starts. Adjust the idle delay and lead time, preview the fade or enable optional CRT effects.
 - **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Dim Mode. It saves no frames and sends no video.
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
 - **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery. The menu bar coffee cup reopens the agenda or quits the app.
@@ -95,7 +101,7 @@ open build/NextUp.app
 The tests use mock Google responses, a local OAuth callback listener and isolated Keychain entries. No Google account is needed. For a stable development signature, put your own `DEVELOPMENT_TEAM` and `CODE_SIGN_IDENTITY` settings in the ignored `Local.xcconfig`. Changing signatures can trigger another Keychain prompt.
 
 - `./scripts/package.sh` builds and verifies the universal app, ZIP and checksum in `dist/`.
-- `./scripts/screenshot.sh` renders the screenshot from the SwiftUI countdown using synthetic data.
+- `./scripts/screenshot.sh` renders the screenshot and Dim Mode diagram from the SwiftUI countdown using fictional data.
 - `bash Artwork/package-icon.sh` regenerates the app icon from its PNG source.
 
 Contributions are welcome. Include a test for behavior changes and use fictional events in any UI examples.
