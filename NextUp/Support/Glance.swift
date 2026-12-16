@@ -1,14 +1,16 @@
 import Foundation
 
 struct Glance {
+    static let windowHours = 4
+    static let startHighlight: TimeInterval = 60
     let visible: [Meeting]
     let featured: Meeting?
 
-    init(meetings: [Meeting], now: Date, hours: Int = 4) {
+    init(meetings: [Meeting], now: Date, hours: Int = Glance.windowHours) {
         let horizon = now.addingTimeInterval(Double(hours) * 3600)
         visible = meetings.filter { $0.response != .declined && $0.end > now && $0.start < horizon }
         // Keep the start visible briefly, then prioritize the next upcoming call.
-        featured = visible.last { $0.start <= now && now.timeIntervalSince($0.start) < 60 }
+        featured = visible.last { $0.start <= now && now.timeIntervalSince($0.start) < Self.startHighlight }
             ?? visible.first { $0.start > now } ?? visible.first
     }
 

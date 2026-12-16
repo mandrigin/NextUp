@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show the agenda countdown in the Dock while NextUp runs, including live calls and saved schedule warnings.
 - Replace the two full-screen modes with Guard Mode. Use ⌘D or ⇧⌘D, optionally skip the entry prompt, and authenticate to leave.
 - Hide declined invitations across calendar copies. Outline unanswered and tentative invitations and start brightening them an hour earlier.
 - Wake the dimmed agenda with footsteps or desk taps on supported MacBooks. Turn on **Wake on vibration** in Display Settings.

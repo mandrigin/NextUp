@@ -36,6 +36,7 @@ NextUp brings the next four hours from your Google calendars into one native Mac
 <sub>Both images use a fictional meeting, calendar and times.</sub>
 
 - **A quiet countdown.** Large digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting counts down to its end.
+- **A live Dock icon.** Even with the window closed, amber shows time to the featured meeting and mint shows time left while it’s live. The ring fills over the final hour and drains during the meeting. A checkmark means the next four hours are clear. A question mark flags an unconfirmed invitation and an exclamation mark flags a schedule that couldn’t be verified. Meeting titles stay out of the Dock.
 - **Your RSVP at a glance.** Declined invitations disappear, including matching copies on shared calendars. Unanswered and tentative invitations have outlined digits and a status label. They start brightening an hour earlier and reach full brightness when the usual fade would begin. At the default setting, that means starting 90 minutes before the meeting and reaching full brightness 30 minutes before it.
 - **Wake on vibration.** On supported Apple silicon MacBooks, enable this in Display Settings to wake the countdown with a desk tap or footsteps. Sensitivity depends on your desk and floor. The accelerometer runs locally while dimmed. NextUp saves no samples and uses no microphone.
 - **Room light.** Digits shift from red to white as the room brightens. A vibration raises the display to 30–80% for the idle delay, preserving a brighter meeting countdown. Without a light reading, NextUp uses 55% for vibration and the amber and mint colors shown above.
@@ -46,7 +47,7 @@ NextUp brings the next four hours from your Google calendars into one native Mac
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
 - **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery. The menu bar coffee cup reopens the agenda or quits the app.
 
-> The single Guard Mode, RSVP display, adaptive colors and vibration wake are available on `main`. [Build from source](#build-from-source) to use them with the current code. The v0.2.0 download predates these features.
+> The live Dock icon, single Guard Mode, RSVP display, adaptive colors and vibration wake are available on `main`. [Build from source](#build-from-source) to use them with the current code. The v0.2.0 download predates these features.
 
 ## Install
 

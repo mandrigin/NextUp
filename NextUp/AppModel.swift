@@ -7,7 +7,6 @@ import Observation
 final class AppModel {
     enum Screen { case setup, signIn, meetings }
 
-    static let windowHours = 4
     private static let refreshInterval: TimeInterval = 60
     private static let selectionKey = "selectedCalendarIDs"
     private static let knownKey = "knownCalendarIDs"
@@ -61,6 +60,7 @@ final class AppModel {
     var notice: String?
     var errorMessage: String?
     let power: PowerKeeper
+    private let dockIcon = DockIcon()
     private let lockMonitor = LockMonitor()
     let dim: DimMode
     private var cache = AgendaCache()
@@ -113,6 +113,7 @@ final class AppModel {
     func start() async {
         guard !started else { return }
         started = true
+        dockIcon.start(self)
         power.start()
         lockMonitor.screenChanged = { [weak self] locked in self?.dim.systemLockChanged(locked) }
         lockMonitor.start { [weak self] in self?.notice = "An audio output couldn’t be muted while locked." }

@@ -300,6 +300,44 @@ check(Glance(meetings: [later], now: now).featured == nil, "a later meeting keep
 check(Glance(meetings: [later], now: now.addingTimeInterval(1)).featured == later, "meeting returns when it enters the window")
 check(Glance(meetings: [active, next], now: next.start).featured == next, "feature just-started call")
 check(Glance(meetings: [active], now: active.end).visible.isEmpty, "hide ended")
+func dock(_ meetings: [Meeting], at date: Date, stale: Bool = false) -> DockState {
+    DockState(meetings: meetings, now: date, stale: stale)
+}
+let upcoming = dock([active, next, later], at: now)
+check(upcoming.countdown?.label == "12m" && upcoming.countdown?.live == false &&
+      upcoming.countdown?.progress == 0.8, "Dock follows the agenda's next call and fills the final hour")
+check(upcoming == dock([next], at: now.addingTimeInterval(15)), "Dock skips identical readings between ticks")
+check(dock([item("hour", 60)], at: now).countdown?.label == "1h" &&
+      dock([item("long", 125)], at: now).countdown?.label == "2h05", "Dock distinguishes hours from seconds")
+check(dock([next], at: next.start.addingTimeInterval(-120)).countdown?.label == "2:00" &&
+      dock([next], at: next.start.addingTimeInterval(-0.2)).countdown?.label == "0:01", "Dock shows seconds through the last instant")
+let following = item("following", 45)
+let justStarted = dock([next, following], at: next.start).countdown
+check(justStarted?.live == true && justStarted?.label == "30m" && justStarted?.progress == 1,
+      "Dock changes to time left at the start")
+check(dock([next, following], at: next.start.addingTimeInterval(60)).countdown?.label == "32m",
+      "Dock follows the agenda when the first live minute ends")
+check(dock([active], at: active.end.addingTimeInterval(-59)).countdown?.label == "0:59" &&
+      dock([active], at: active.end).countdown == nil, "Dock counts down the end of a live call and clears")
+var invitationInDock = next
+invitationInDock.response = .tentative
+let savedDock = dock([invitationInDock], at: now, stale: true)
+check(savedDock.stale && savedDock.countdown?.unconfirmed == true && savedDock.countdown?.label == "12m",
+      "Dock retains the saved countdown and marks unconfirmed invitations")
+invitationInDock.response = .declined
+let clearDock = dock([invitationInDock, later], at: now)
+check(clearDock.countdown == nil && clearDock != dock([], at: now, stale: true),
+      "Dock distinguishes a clear four-hour window from a sync failure")
+check(clearDock.nextUpdate.map { dock([later], at: $0).countdown?.label == "4h" } == true &&
+      dock([], at: now).nextUpdate == nil, "Dock wakes when the next meeting enters the window")
+check(upcoming.nextUpdate.map { $0 > now.addingTimeInterval(30) && dock([next], at: $0).countdown?.label == "11m" } == true,
+      "Dock waits for the next rounded minute")
+let twoMinutes = dock([next], at: next.start.addingTimeInterval(-125))
+check(twoMinutes.nextUpdate.map { dock([next], at: $0).countdown?.label == "2:00" } == true &&
+      dock([next], at: next.start.addingTimeInterval(-0.5)).nextUpdate == next.start,
+      "Dock wakes at the seconds threshold and the call start")
+check(dock([next, following], at: next.start.addingTimeInterval(55)).nextUpdate == next.start.addingTimeInterval(60),
+      "Dock switches calls before the next rounded minute")
 check(RelativeTime.countdown(to: now.addingTimeInterval(7.9), now: now) == "0:08", "no zero-minute countdown")
 func intensity(_ seconds: Double) -> Double {
     Glance.intensity(secondsToStart: seconds, leadMinutes: 30, faint: false)
