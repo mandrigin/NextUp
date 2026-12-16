@@ -6,7 +6,8 @@ mkdir -p dist build
 work="$(mktemp -d "$PWD/build/package.XXXXXX")"
 xcodebuild -quiet -project NextUp.xcodeproj -scheme NextUp -configuration Release \
     -derivedDataPath "$work/DerivedData" -destination 'generic/platform=macOS' \
-    ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+    ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+    DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=all build
 app="$work/DerivedData/Build/Products/Release/NextUp.app"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 file="NextUp-$version-macOS-universal.zip"
@@ -17,6 +18,10 @@ for target in arm64 x86_64; do
         exit 1
     fi
 done
+if LC_ALL=C grep -aFq "$HOME/" "$app/Contents/MacOS/NextUp"; then
+    echo "Local build paths found in executable" >&2
+    exit 1
+fi
 codesign --verify --deep --strict "$app"
 mkdir "$work/archive"
 ditto --noextattr --noqtn "$app" "$work/archive/NextUp.app"
