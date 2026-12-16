@@ -17,6 +17,14 @@
 
 NextUp brings the next four hours from your Google calendars into one native Mac window. Pin it above your work or put it full screen on a spare display. When the day is clear, the screen stays nearly black.
 
+## While your agents work
+
+In a trusted space like your home office, use **Guarded Dim Mode** (⇧⌘D) as a visual replacement for the macOS Lock Screen. Your coding agents, builds and tests can keep running in the background while the agenda fades to black. It starts to brighten 30 minutes before your next meeting by default.
+
+**Your Mac stays unlocked.** The guard deters casual use, and meeting details can still appear. Press **⌃⌘Q** to lock your Mac whenever you need to protect access.
+
+Dim Mode is designed to help preserve battery life by keeping the screen mostly black between meetings. It leaves the hardware brightness setting alone, so any power savings depend on the display. **Plug in for long jobs.** NextUp prevents idle sleep only on AC power. On battery, normal macOS sleep settings apply and your agents may pause.
+
 ## Features
 
 - **A quiet countdown.** Large amber digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting turns mint and counts down to its end.
