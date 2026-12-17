@@ -29,9 +29,18 @@ final class AppModel {
             defaults.set(data, forKey: Self.customKey)
         }
     }
+    var hiddenMeetings: HiddenMeetings {
+        didSet { updateMeetings() }
+    }
     private var syncedMeetings: [Meeting] = []
     private var dismissals = LiveDismissals()
     var meetings: [Meeting] { syncedMeetings.filter { !dismissals.contains($0) } }
+
+    // Keep the complete snapshot so showing a title works immediately, even offline.
+    private func updateMeetings() {
+        syncedMeetings = hiddenMeetings.visible(cache.meetings)
+        dismissals.prune(syncedMeetings, at: .now)
+    }
 
     func dismissLive(_ meeting: Meeting) {
         guard syncedMeetings.contains(meeting), dismissals.dismiss(meeting, at: .now) else { return }
@@ -84,6 +93,7 @@ final class AppModel {
         self.defaults = defaults
         self.tokens = tokens
         self.session = session
+        hiddenMeetings = HiddenMeetings(defaults: defaults)
         selectedCalendarIDs = Set(defaults.stringArray(forKey: Self.selectionKey) ?? [])
         knownCalendarIDs = Set(defaults.stringArray(forKey: Self.knownKey) ?? [])
         customCalendars = defaults.data(forKey: Self.customKey).flatMap { try? JSONDecoder().decode([CustomCalendar].self, from: $0) } ?? []
@@ -169,8 +179,7 @@ final class AppModel {
         if screen != .meetings { cache = AgendaCache.read() }
         cache.retain(accounts: accounts, selected: selectedCalendarIDs, now: .now)
         calendars = cache.calendars
-        syncedMeetings = cache.meetings
-        dismissals.prune(syncedMeetings, at: .now)
+        updateMeetings()
         lastUpdated = cache.lastUpdated
         listUpdated = nil
         verifying = true
@@ -376,8 +385,7 @@ final class AppModel {
     private func publish() {
         cache.calendars = calendars
         cache.retain(accounts: accounts, selected: selectedCalendarIDs, now: .now)
-        syncedMeetings = cache.meetings
-        dismissals.prune(syncedMeetings, at: .now)
+        updateMeetings()
         lastUpdated = cache.lastUpdated
         do { try cache.save() }
         catch { notice = "Couldn’t save the offline schedule." }

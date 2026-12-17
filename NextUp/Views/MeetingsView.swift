@@ -47,6 +47,19 @@ struct MeetingsView: View {
 private let gold = Instrument.amber
 private let mint = Instrument.mint
 
+struct MeetingTitleMenu: View {
+    @Environment(AppModel.self) private var model
+    let meeting: Meeting?
+
+    var body: some View {
+        if let meeting, !model.dim.active {
+            Button("Always hide this title", systemImage: "eye.slash") {
+                model.hiddenMeetings.hide(meeting.title)
+            }
+        }
+    }
+}
+
 struct AgendaView: View {
     @Environment(AppModel.self) private var model
     var overlay: Bool
@@ -68,6 +81,7 @@ struct AgendaView: View {
                         GeometryReader { area in
                             Spotlight(meeting: week.featured, now: now, size: area.size, idle: false)
                                 .modifier(LiveSwipe(meeting: week.featured, now: now))
+                                .contextMenu { MeetingTitleMenu(meeting: week.featured) }
                         }
                     }
                     if week.hasRows {

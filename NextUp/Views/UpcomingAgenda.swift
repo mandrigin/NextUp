@@ -126,6 +126,8 @@ struct UpcomingAgenda: View {
             ForEach(block.meetings) { meeting in
                 row(meeting, today: today)
                     .modifier(LiveSwipe(meeting: meeting, now: now))
+                    .contentShape(Rectangle())
+                    .contextMenu { MeetingTitleMenu(meeting: meeting) }
             }
         }
         .padding(.horizontal, 12)

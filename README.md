@@ -41,6 +41,7 @@ NextUp combines a four-hour countdown with a scrollable seven-day agenda from yo
 
 - **A seven-day agenda.** Scroll through the rest of today and the next six days. The day and date stay pinned as you scroll, and empty days take up a single line. When the next four hours are clear, the agenda fills the window.
 - **Time between calls.** Mint coffee cups mark free time between meetings on the same day. An amber bolt groups back-to-back calls. Coral flags overlapping calls. Each group shows how long you’ll be busy, counting overlapping time once.
+- **Hide meetings by title.** Right-click a meeting and choose **Always hide this title**, or press **⌘,** and open **Hidden meetings**. Type a full title and click **Hide**. NextUp ignores capitalization and extra spaces. Matching meetings across all calendars stay out of your agenda, countdown, Dock, reminders and free-time calculations until you click **Show**. Google Calendar stays unchanged.
 
 ### During the day
 
@@ -96,7 +97,7 @@ The Mac can still sleep when you close the lid, choose Sleep or encounter a syst
 
 ## Local data
 
-NextUp connects directly to Google using the [read-only Calendar scope](https://developers.google.com/workspace/calendar/api/auth). It stores refresh tokens in Keychain. Calendar preferences live in macOS user defaults.
+NextUp connects directly to Google using the [read-only Calendar scope](https://developers.google.com/workspace/calendar/api/auth). It stores refresh tokens in Keychain. Calendar preferences and hidden titles live in macOS user defaults. Hiding a title keeps its events in the local schedule cache so you can restore them offline.
 
 The folder `~/Library/Application Support/NextUp/` contains the imported client JSON and an unencrypted, owner-only schedule cache. Each calendar’s snapshot covers the seven-day agenda. NextUp stops using a snapshot after 24 hours without a successful refresh. Signing out removes that account’s cached meetings. Keep these files private. Never include them in issues or screenshots.
 

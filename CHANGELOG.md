@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 · 2026-12-17
+
+- Hide meetings by title across all calendars on this Mac. Right-click a meeting and choose **Always hide this title**, or enter a title in **Display Settings → Hidden meetings**.
+- Hidden titles stay out of the agenda, countdown, Dock, Guard Mode reminders and free-time calculations across restarts. Choose **Show** to restore matching meetings immediately, even offline.
+
 ## 0.3.0 · 2026-12-17
 
 - Scroll through seven days of meetings with pinned day and date headings. The countdown and Dock still focus on the next four hours.

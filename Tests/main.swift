@@ -305,6 +305,36 @@ check(Glance(meetings: [later], now: now.addingTimeInterval(1)).featured == late
 check(Glance(meetings: [active, next], now: next.start).featured == next, "feature just-started call")
 check(Glance(meetings: [active], now: active.end).visible.isEmpty, "hide ended")
 
+do {
+    let suite = "NextUp.hidden-tests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var hidden = HiddenMeetings(defaults: defaults)
+    var recurring = item("Studio sync", 5)
+    recurring.response = .needsAction
+    let similar = item("Studio sync planning", 15)
+    let otherCalendar = Meeting(id: "another", title: "STUDIO  SYNC", start: later.start, end: later.end,
+                                calendarName: "Team", calendarColor: "#ffffff", account: "other@example.com")
+    let schedule = [recurring, similar, otherCalendar]
+    check(hidden.titles.isEmpty && hidden.visible(schedule) == schedule, "fresh installs have no hidden titles")
+    hidden.hide("  Studio   sync  ")
+    hidden.hide("studio SYNC")
+    hidden.hide("\n\t")
+    check(hidden.titles == ["Studio sync"] && hidden.contains("STUDIO\u{a0}Sync"),
+          "normalize extra whitespace and case, reject blank and duplicate rules")
+    var restored = HiddenMeetings(defaults: UserDefaults(suiteName: suite)!)
+    let visible = restored.visible(schedule)
+    check(visible == [similar], "hidden titles persist across restarts and accounts without hiding partial matches")
+    check(Glance(meetings: visible, now: now).featured == similar &&
+          DockState(meetings: visible, now: now, stale: true).countdown?.label == "15m",
+          "a hidden invitation cannot drive the countdown or cached Dock reading")
+    restored.hide(similar.title)
+    check(restored.visible(schedule).isEmpty, "multiple title rules can hide every meeting")
+    restored.show("Studio sync")
+    check(HiddenMeetings(defaults: defaults).visible(schedule) == [recurring, otherCalendar],
+          "Show restores all matching occurrences from the same snapshot and preserves other rules")
+}
+
 // The scrollable agenda spans local dates while the spotlight and Dock stay at four hours.
 do {
     let start = GoogleDate.parse("2026-03-28T00:10:00+01:00")!
@@ -350,6 +380,15 @@ do {
           "three consecutive calls including the spotlight form one back-to-back group")
     check(blocks.last?.freeBefore == DateInterval(start: third.end, end: after.start) &&
           chain.days[1].blocks.first?.freeBefore == nil, "show a precise break between groups, skip overnight gaps")
+    let suite = "NextUp.gap-tests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var hidden = HiddenMeetings(defaults: defaults)
+    hidden.hide(second.title)
+    let split = AgendaWeek(meetings: hidden.visible([featured, second, third]), now: start, calendar: zurich)
+    check(split.days[0].blocks.count == 1 && split.days[0].blocks.first?.count == 1 &&
+          split.days[0].blocks.first?.freeBefore == DateInterval(start: featured.end, end: third.start),
+          "hiding a middle meeting splits a group and exposes the break")
     let shortBreak = event("short", at: featured.end.addingTimeInterval(30))
     let shortWeek = AgendaWeek(meetings: [featured, shortBreak], now: start, calendar: zurich)
     check(shortWeek.days[0].blocks.first?.freeBefore?.duration == 30,
