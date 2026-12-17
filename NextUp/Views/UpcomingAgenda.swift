@@ -25,9 +25,13 @@ struct UpcomingAgenda: View {
                 LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                     ForEach(week.days) { day in
                         Section {
-                            ForEach(day.meetings) { meeting in
-                                row(meeting, today: day.offset == 0)
-                                    .modifier(LiveSwipe(meeting: meeting, now: now))
+                            ForEach(day.blocks) { block in
+                                VStack(spacing: 0) {
+                                    if let gap = block.freeBefore, !model.stale {
+                                        freeTime(gap)
+                                    }
+                                    calls(block, today: day.offset == 0)
+                                }
                             }
                         } header: {
                             heading(day)
@@ -62,7 +66,7 @@ struct UpcomingAgenda: View {
             Text(day.date.formatted(day.offset < 2 ? .dateTime.weekday(.abbreviated).day().month(.abbreviated)
                                                    : .dateTime.day().month(.abbreviated)))
             Rectangle().fill(accent.opacity(0.3)).frame(height: 1)
-            if day.meetings.isEmpty && !model.stale {
+            if day.blocks.isEmpty && !model.stale {
                 Text(day.includesFeatured ? "No other meetings" : "No meetings")
                     .fontWeight(.regular)
             }
@@ -73,6 +77,65 @@ struct UpcomingAgenda: View {
         .background { Instrument.caseColor.padding(.vertical, -1) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var detailSize: CGFloat { max(12, rowHeight * 0.31) }
+
+    private func timeRange(_ interval: DateInterval) -> String {
+        let start = interval.start.formatted(.dateTime.hour().minute())
+        return start + " – " + RelativeTime.clock(interval.end, relativeTo: interval.start)
+    }
+
+    private func duration(_ interval: DateInterval) -> String {
+        interval.duration < 60 ? "<1 min" : RelativeTime.duration(Int(interval.duration / 60))
+    }
+
+    private func freeTime(_ gap: DateInterval) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "cup.and.saucer")
+            Text("\(duration(gap)) free").fontWeight(.semibold)
+            Text(timeRange(gap)).monospacedDigit().foregroundStyle(Instrument.muted)
+            Rectangle().fill(Instrument.mint.opacity(0.17)).frame(height: 1)
+        }
+        .font(.system(size: detailSize))
+        .foregroundStyle(Instrument.mint)
+        .padding(.leading, 12)
+        .frame(height: rowHeight * 0.64)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func calls(_ block: AgendaWeek.Block, today: Bool) -> some View {
+        let grouped = block.count > 1
+        let accent = block.overlaps ? Color(hex: "FF937B") : Instrument.amber
+        return VStack(spacing: 0) {
+            if grouped {
+                HStack(spacing: 10) {
+                    Image(systemName: block.overlaps ? "square.on.square.fill" : "bolt.fill")
+                    Text(block.overlaps ? "Overlapping" : "Back to back").fontWeight(.bold)
+                    Text("\(block.count) calls · \(duration(block.interval))")
+                    Spacer()
+                    Text(timeRange(block.interval)).monospacedDigit()
+                }
+                .lineLimit(1)
+                .font(.system(size: detailSize, weight: .medium))
+                .foregroundStyle(accent)
+                .padding(.top, 6)
+                .frame(height: rowHeight * 0.7)
+                .accessibilityElement(children: .combine)
+            }
+            ForEach(block.meetings) { meeting in
+                row(meeting, today: today)
+                    .modifier(LiveSwipe(meeting: meeting, now: now))
+            }
+        }
+        .padding(.horizontal, 12)
+        .background {
+            if grouped {
+                LinearGradient(colors: [accent.opacity(0.14), accent.opacity(0.035)], startPoint: .leading, endPoint: .trailing)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(alignment: .leading) { Capsule().fill(accent).frame(width: 3) }
+            }
+        }
     }
 
     private func row(_ meeting: Meeting, today: Bool) -> some View {
@@ -97,6 +160,8 @@ struct UpcomingAgenda: View {
             Group {
                 if live {
                     Text("Live · \(RelativeTime.countdown(to: meeting.end, now: now)) left")
+                } else if meeting.id == week.featured?.id {
+                    Text("Up next").foregroundStyle(Instrument.amber)
                 } else if today {
                     Text("in \(RelativeTime.countdown(to: meeting.start, now: now))")
                 } else {

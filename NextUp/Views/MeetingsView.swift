@@ -144,7 +144,17 @@ struct AgendaView: View {
                 Button { model.showCalendars = true } label: {
                     Label("\(model.selectedCalendars.count) selected", systemImage: "calendar")
                 }.buttonStyle(.plain)
-                if let date = model.lastUpdated { Text("·  Updated " + RelativeTime.clock(date, relativeTo: now)) }
+                if let date = model.lastUpdated {
+                    Text("·")
+                    Button(action: refresh) {
+                        Label(model.isRefreshing ? "Refreshing…" : "Updated " + RelativeTime.clock(date, relativeTo: now),
+                              systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { Button("Refresh calendars", systemImage: "arrow.clockwise", action: refresh) }
+                    .disabled(model.isRefreshing)
+                    .help("Refresh calendars (⌘R)")
+                }
                 if model.isRefreshing && model.lastUpdated == nil { ProgressView().controlSize(.small) }
             }
             Spacer()
@@ -155,6 +165,10 @@ struct AgendaView: View {
         .foregroundStyle(Instrument.muted)
         .font(.system(size: 13, weight: .medium, design: .monospaced))
         .lineLimit(1)
+    }
+
+    private func refresh() {
+        Task { await model.retry() }
     }
 }
 

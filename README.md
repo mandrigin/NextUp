@@ -33,9 +33,17 @@ NextUp combines a four-hour countdown with a scrollable seven-day agenda from yo
 
 ![NextUp showing an amber 18-minute countdown to a private meeting](docs/countdown.png)
 
-<sub>Both images use a fictional meeting, calendar and times.</sub>
+<sub>The screenshots use fictional meetings and calendars.</sub>
+
+### Plan the week
+
+![NextUp groups two back-to-back calls in amber and two overlapping calls in coral, with a three-and-a-half-hour break in mint.](docs/agenda.png)
 
 - **A seven-day agenda.** Scroll through the rest of today and the next six days. The day and date stay pinned as you scroll, and empty days take up a single line. When the next four hours are clear, the agenda fills the window.
+- **Time between calls.** Mint coffee cups mark free time between meetings on the same day. An amber bolt groups back-to-back calls. Coral flags overlapping calls. Each group shows how long you’ll be busy, counting overlapping time once.
+
+### During the day
+
 - **A quiet countdown.** Large digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting counts down to its end.
 - **A live Dock icon.** Even with the window closed, amber shows time to the featured meeting and mint shows time left while it’s live. The ring fills over the final hour and drains during the meeting. A checkmark means the next four hours are clear. A question mark flags an unconfirmed invitation and an exclamation mark flags a schedule that couldn’t be verified. Meeting titles stay out of the Dock.
 - **Your RSVP at a glance.** Declined invitations disappear, including matching copies on shared calendars. Unanswered and tentative invitations have outlined digits and a status label. They start brightening an hour earlier and reach full brightness when the usual fade would begin. At the default setting, that means starting 90 minutes before the meeting and reaching full brightness 30 minutes before it.
@@ -75,7 +83,7 @@ If Google shows a 403, check the project, test-user list and Workspace policies.
 | Leave Guard Mode | Esc, then Touch ID or your Mac password |
 | Open Display Settings | ⌘, |
 | Select calendars and accounts | ⌘K |
-| Refresh | ⌘R |
+| Refresh calendars | ⌘R or click **Updated** |
 | Lock the Mac | ⌃⌘Q |
 
 To skip the prompt, check **Don’t ask again** and choose **Start Guard**. To bring it back, open **Display Settings** and turn on **Ask before starting Guard Mode**. Leaving Guard Mode always requires authentication.

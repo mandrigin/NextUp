@@ -323,10 +323,11 @@ do {
     let outside = event("outside", at: end)
     let week = AgendaWeek(meetings: [ended, overnight, featured, afternoon, tomorrow, declined, last, outside],
                           now: start, calendar: zurich)
-    check(week.featured == featured && week.days[0].includesFeatured && week.days[0].meetings == [overnight, afternoon],
-          "keep live overnight calls under Today, omit ended and featured meetings")
+    let rows = week.days.map { $0.blocks.flatMap(\.meetings) }
+    check(week.featured == featured && week.days[0].includesFeatured && rows[0] == [overnight, featured, afternoon],
+          "keep live overnight calls and the adjacent featured call together under Today")
     check(week.days.count == 7 && Set(week.days.map(\.id)).count == 7 &&
-          week.days.map(\.meetings) == [[overnight, afternoon], [tomorrow], [], [], [], [], [last]],
+          rows == [[overnight, featured, afternoon], [tomorrow], [], [], [], [], [last]],
           "group all seven dates, including empty days, and exclude declined and day eight")
     check(AgendaWeek.end(from: start, calendar: zurich) == end &&
           AgendaWeek.end(from: GoogleDate.parse("2026-10-24T19:00:00+02:00")!, calendar: zurich) ==
@@ -334,10 +335,34 @@ do {
     let future = AgendaWeek(meetings: [tomorrow, last], now: start, calendar: zurich)
     check(future.featured == nil && future.hasRows, "show upcoming agenda when the next four hours are clear")
     let rolled = AgendaWeek(meetings: [tomorrow, outside], now: zurich.startOfDay(for: tomorrow.start), calendar: zurich)
-    check(rolled.days.first?.meetings == [tomorrow] && rolled.days.last?.meetings == [outside],
+    check(rolled.days.first?.blocks.first?.meetings == [tomorrow] && rolled.days.last?.blocks.first?.meetings == [outside],
           "agenda rolls over at local midnight")
     let late = AgendaWeek(meetings: [tomorrow], now: tomorrow.start.addingTimeInterval(-3600), calendar: zurich)
     check(late.featured == tomorrow && !late.hasRows, "a single featured meeting needs no duplicate list")
+
+    let second = event("second", at: featured.end)
+    let third = event("third", at: second.end)
+    let after = event("after", at: third.end.addingTimeInterval(15 * 60))
+    let chain = AgendaWeek(meetings: [featured, second, third, after, tomorrow], now: start, calendar: zurich)
+    let blocks = chain.days[0].blocks
+    check(blocks.count == 2 && blocks[0].meetings == [featured, second, third] &&
+          blocks[0].count == 3 && !blocks[0].overlaps && blocks[0].interval.duration == 90 * 60,
+          "three consecutive calls including the spotlight form one back-to-back group")
+    check(blocks.last?.freeBefore == DateInterval(start: third.end, end: after.start) &&
+          chain.days[1].blocks.first?.freeBefore == nil, "show a precise break between groups, skip overnight gaps")
+    let shortBreak = event("short", at: featured.end.addingTimeInterval(30))
+    let shortWeek = AgendaWeek(meetings: [featured, shortBreak], now: start, calendar: zurich)
+    check(shortWeek.days[0].blocks.first?.freeBefore?.duration == 30,
+          "keep even a sub-minute break after a standalone spotlight")
+    let long = Meeting(id: "long", title: "long", start: featured.start, end: third.end,
+                       calendarName: "Work", calendarColor: "#ffffff", account: calendars[0].account)
+    let conflict = AgendaWeek(meetings: [long, second, after], now: start, calendar: zurich).days[0].blocks
+    check(conflict.count == 2 && conflict[0].overlaps && conflict[0].interval.end == long.end &&
+          conflict[1].freeBefore?.duration == 900, "a nested call never creates false free time")
+    let midnight = event("midnight", at: tomorrow.end)
+    let crossDay = AgendaWeek(meetings: [tomorrow, midnight], now: start, calendar: zurich)
+    check(crossDay.days[1].blocks.first?.count == 2 && crossDay.days[2].blocks.first?.meetings == [midnight] &&
+          crossDay.days[2].blocks.first?.freeBefore == nil, "preserve a continuous group across midnight under both dates")
 }
 
 func dock(_ meetings: [Meeting], at date: Date, stale: Bool = false) -> DockState {
