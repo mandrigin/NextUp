@@ -29,12 +29,13 @@ Automatic dimming helps preserve your screen. Between meetings, the agenda fades
 
 ## Features
 
-NextUp brings the next four hours from your Google calendars into one native Mac window. Pin it above your work or put it full screen on a spare display.
+NextUp combines a four-hour countdown with a scrollable seven-day agenda from your Google calendars. Pin the window above your work or put it full screen on a spare display.
 
 ![NextUp showing an amber 18-minute countdown to a private meeting](docs/countdown.png)
 
 <sub>Both images use a fictional meeting, calendar and times.</sub>
 
+- **A seven-day agenda.** Scroll through the rest of today and the next six days. The day and date stay pinned as you scroll, and empty days take up a single line. When the next four hours are clear, the agenda fills the window.
 - **A quiet countdown.** Large digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting counts down to its end.
 - **A live Dock icon.** Even with the window closed, amber shows time to the featured meeting and mint shows time left while it’s live. The ring fills over the final hour and drains during the meeting. A checkmark means the next four hours are clear. A question mark flags an unconfirmed invitation and an exclamation mark flags a schedule that couldn’t be verified. Meeting titles stay out of the Dock.
 - **Your RSVP at a glance.** Declined invitations disappear, including matching copies on shared calendars. Unanswered and tentative invitations have outlined digits and a status label. They start brightening an hour earlier and reach full brightness when the usual fade would begin. At the default setting, that means starting 90 minutes before the meeting and reaching full brightness 30 minutes before it.
@@ -46,8 +47,6 @@ NextUp brings the next four hours from your Google calendars into one native Mac
 - **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Guard Mode. It saves no frames and sends no video.
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
 - **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery. The menu bar coffee cup reopens the agenda or quits the app.
-
-> The live Dock icon, single Guard Mode, RSVP display, adaptive colors and vibration wake are available on `main`. [Build from source](#build-from-source) to use them with the current code. The v0.2.0 download predates these features.
 
 ## Install
 
@@ -91,7 +90,7 @@ The Mac can still sleep when you close the lid, choose Sleep or encounter a syst
 
 NextUp connects directly to Google using the [read-only Calendar scope](https://developers.google.com/workspace/calendar/api/auth). It stores refresh tokens in Keychain. Calendar preferences live in macOS user defaults.
 
-The folder `~/Library/Application Support/NextUp/` contains the imported client JSON and an unencrypted, owner-only schedule cache. The cache holds meeting details from a 24-hour fetch window. Signing out removes that account’s cached meetings. Keep these files private. Never include them in issues or screenshots.
+The folder `~/Library/Application Support/NextUp/` contains the imported client JSON and an unencrypted, owner-only schedule cache. Each calendar’s snapshot covers the seven-day agenda. NextUp stops using a snapshot after 24 hours without a successful refresh. Signing out removes that account’s cached meetings. Keep these files private. Never include them in issues or screenshots.
 
 ## Build from source
 

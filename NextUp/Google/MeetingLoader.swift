@@ -1,8 +1,6 @@
 import Foundation
 
 enum MeetingLoader {
-    static let horizon: TimeInterval = 24 * 3600
-
     static func load(sessions: [GoogleAccountSession], calendars: [GCalCalendar], selected: Set<String>, from: Date, to: Date) async -> MeetingLoadResult {
         let accounts = Set(sessions.map { $0.account.lowercased() })
         let wanted = calendars.filter { selected.contains($0.id) }

@@ -11,6 +11,9 @@ struct CalendarKey: Codable, Hashable, Sendable {
 }
 
 struct AgendaCache: Codable {
+    // Limit how long we trust a saved schedule even when it covers a longer period.
+    private static let snapshotLifetime: TimeInterval = 24 * 3600
+
     struct Snapshot: Codable {
         let updated: Date
         let meetings: [Meeting]
@@ -31,7 +34,7 @@ struct AgendaCache: Codable {
         calendars.removeAll { !accounts.contains($0.account) }
         let valid = Set(calendars.filter { selected.contains($0.id) }.map(CalendarKey.init))
         snapshots = snapshots.filter {
-            valid.contains($0.key) && $0.value.updated.addingTimeInterval(MeetingLoader.horizon) > now
+            valid.contains($0.key) && $0.value.updated.addingTimeInterval(Self.snapshotLifetime) > now
         }
     }
 

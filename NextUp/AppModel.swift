@@ -402,7 +402,7 @@ final class AppModel {
             let now = Date()
             let result = await MeetingLoader.load(
                 sessions: sessions, calendars: calendars, selected: selectedCalendarIDs,
-                from: now, to: now.addingTimeInterval(MeetingLoader.horizon)
+                from: now, to: AgendaWeek.end(from: now)
             )
             guard version == revision else { continue }
             cache.apply(result, at: now)

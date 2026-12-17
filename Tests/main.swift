@@ -242,8 +242,12 @@ _ = try await accountSession.events(calendarID: "me@example.com", from: epoch, t
 check(tokenCalls.n == 2, "access token cached")
 
 let from = GoogleDate.parse("2026-12-14T00:00:00+01:00")!
-let to = GoogleDate.parse("2026-12-15T00:00:00+01:00")!
+var zurich = Calendar(identifier: .gregorian)
+zurich.timeZone = TimeZone(identifier: "Europe/Zurich")!
+let to = AgendaWeek.end(from: from, calendar: zurich)
 let loaded = await MeetingLoader.load(sessions: [accountSession], calendars: calendars, selected: Set(calendars.map(\.id)), from: from, to: to)
+let weekQuery = URLComponents(url: MockURLProtocol.requests.last!.url!, resolvingAgainstBaseURL: false)!.queryItems!
+check(weekQuery.contains(URLQueryItem(name: "timeMax", value: "2026-12-20T23:00:00Z")), "fetch through local midnight after day seven")
 check(loaded.errors.isEmpty, "loader: no errors")
 check(loaded.meetings.map(\.title) == ["Weekly sync", "Client call", "Focus time", "Busy"], "filtering + sorting + untitled -> Busy", detail: loaded.meetings.map(\.title).description)
 check(loaded.meetings.count == 4, "dedupe across calendars")
@@ -300,6 +304,42 @@ check(Glance(meetings: [later], now: now).featured == nil, "a later meeting keep
 check(Glance(meetings: [later], now: now.addingTimeInterval(1)).featured == later, "meeting returns when it enters the window")
 check(Glance(meetings: [active, next], now: next.start).featured == next, "feature just-started call")
 check(Glance(meetings: [active], now: active.end).visible.isEmpty, "hide ended")
+
+// The scrollable agenda spans local dates while the spotlight and Dock stay at four hours.
+do {
+    let start = GoogleDate.parse("2026-03-28T00:10:00+01:00")!
+    let end = GoogleDate.parse("2026-04-04T00:00:00+02:00")!
+    func event(_ id: String, at date: Date, response: RSVP? = nil) -> Meeting {
+        Meeting(id: id, title: id, start: date, end: date.addingTimeInterval(1800),
+                calendarName: "Work", calendarColor: "#ffffff", account: calendars[0].account, response: response)
+    }
+    let ended = event("ended", at: start.addingTimeInterval(-1800))
+    let overnight = event("overnight", at: start.addingTimeInterval(-1200))
+    let featured = event("soon", at: start.addingTimeInterval(600))
+    let afternoon = event("afternoon", at: start.addingTimeInterval(12 * 3600))
+    let tomorrow = event("tomorrow", at: GoogleDate.parse("2026-03-29T23:30:00+02:00")!, response: .tentative)
+    let declined = event("declined", at: start.addingTimeInterval(3 * 86400), response: .declined)
+    let last = event("last", at: end.addingTimeInterval(-60))
+    let outside = event("outside", at: end)
+    let week = AgendaWeek(meetings: [ended, overnight, featured, afternoon, tomorrow, declined, last, outside],
+                          now: start, calendar: zurich)
+    check(week.featured == featured && week.days[0].includesFeatured && week.days[0].meetings == [overnight, afternoon],
+          "keep live overnight calls under Today, omit ended and featured meetings")
+    check(week.days.count == 7 && Set(week.days.map(\.id)).count == 7 &&
+          week.days.map(\.meetings) == [[overnight, afternoon], [tomorrow], [], [], [], [], [last]],
+          "group all seven dates, including empty days, and exclude declined and day eight")
+    check(AgendaWeek.end(from: start, calendar: zurich) == end &&
+          AgendaWeek.end(from: GoogleDate.parse("2026-10-24T19:00:00+02:00")!, calendar: zurich) ==
+          GoogleDate.parse("2026-10-31T00:00:00+01:00")!, "local boundaries across both daylight saving changes")
+    let future = AgendaWeek(meetings: [tomorrow, last], now: start, calendar: zurich)
+    check(future.featured == nil && future.hasRows, "show upcoming agenda when the next four hours are clear")
+    let rolled = AgendaWeek(meetings: [tomorrow, outside], now: zurich.startOfDay(for: tomorrow.start), calendar: zurich)
+    check(rolled.days.first?.meetings == [tomorrow] && rolled.days.last?.meetings == [outside],
+          "agenda rolls over at local midnight")
+    let late = AgendaWeek(meetings: [tomorrow], now: tomorrow.start.addingTimeInterval(-3600), calendar: zurich)
+    check(late.featured == tomorrow && !late.hasRows, "a single featured meeting needs no duplicate list")
+}
+
 func dock(_ meetings: [Meeting], at date: Date, stale: Bool = false) -> DockState {
     DockState(meetings: meetings, now: date, stale: stale)
 }
@@ -423,6 +463,9 @@ let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().
 try cache.save(to: path)
 cache = AgendaCache.read(from: path)
 check(cache.meetings == [active, later], "offline restart")
+var expired = cache
+expired.retain(accounts: [calendars[0].account], selected: [primary.id, secondary.id], now: now.addingTimeInterval(86420))
+check(expired.snapshots.isEmpty, "the seven-day fetch does not extend the 24-hour offline cache lifetime")
 let attributes = try FileManager.default.attributesOfItem(atPath: path.path)
 check((attributes[.posixPermissions] as? Int) == 0o600, "private cache permissions")
 cache.apply(MeetingLoadResult(successful: [primary: []]), at: now)

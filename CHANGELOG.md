@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 · 2026-12-17
 
+- Scroll through seven days of meetings with pinned day and date headings. The countdown and Dock still focus on the next four hours.
 - Show the agenda countdown in the Dock while NextUp runs, including live calls and saved schedule warnings.
 - Replace the two full-screen modes with Guard Mode. Use ⌘D or ⇧⌘D, optionally skip the entry prompt, and authenticate to leave.
 - Hide declined invitations across calendar copies. Outline unanswered and tentative invitations and start brightening them an hour earlier.

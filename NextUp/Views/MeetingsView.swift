@@ -54,37 +54,27 @@ struct AgendaView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
-            let glance = Glance(meetings: model.meetings, now: now)
-            let empty = glance.featured == nil
-            let others = glance.visible.filter { $0.id != glance.featured?.id }
+            let week = AgendaWeek(meetings: model.meetings, now: now)
+            let empty = week.featured == nil && !week.hasRows
             GeometryReader { geometry in
                 let size = geometry.size
                 let margin = min(48, size.width * 0.025)
-                let rowHeight = min(86, max(47, size.height * 0.086))
-                let rows = min(3, others.count, max(1, Int(size.height / 223)))
-                let listHeight = CGFloat(rows) * rowHeight
                 VStack(spacing: 0) {
                     header(now: now, width: size.width, showClock: !empty)
                         .padding(.horizontal, 8)
                         .padding(.top, overlay ? 22 : 4)
                         .padding(.bottom, 13)
-                    GeometryReader { area in
-                        Spotlight(meeting: glance.featured, now: now, size: area.size, idle: false)
-                            .modifier(LiveSwipe(meeting: glance.featured, now: now))
-                    }
-                    if !others.isEmpty {
-                        ScrollView {
-                            VStack(spacing: 0) {
-                                ForEach(others) { meeting in
-                                    agendaRow(meeting, now: now, height: rowHeight)
-                                        .modifier(LiveSwipe(meeting: meeting, now: now))
-                                }
-                            }
+                    if week.featured != nil || empty {
+                        GeometryReader { area in
+                            Spotlight(meeting: week.featured, now: now, size: area.size, idle: false)
+                                .modifier(LiveSwipe(meeting: week.featured, now: now))
                         }
-                        .frame(height: listHeight)
-                        .scrollBounceBehavior(.basedOnSize)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 6)
+                    }
+                    if week.hasRows {
+                        UpcomingAgenda(week: week, now: now, rowHeight: min(76, max(40, size.height * 0.064)))
+                            .frame(height: week.featured == nil ? nil : size.height * 0.37)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 8)
                     }
                     if overlay || !empty || model.statusLine != nil || model.isSigningIn {
                         footer(now: now)
@@ -124,33 +114,6 @@ struct AgendaView: View {
                     .controlSize(.large).disabled(model.dim.authenticating)
             }
         }.lineLimit(1)
-    }
-
-    private func agendaRow(_ item: Meeting, now: Date, height: CGFloat) -> some View {
-        let live = item.start <= now
-        let fontSize = min(30, height * 0.35)
-        return HStack(spacing: 18) {
-            Text(RelativeTime.clock(item.start, relativeTo: now))
-                .foregroundStyle(Instrument.muted)
-                .monospacedDigit()
-            Rectangle().fill(Color(hex: item.calendarColor)).frame(width: 5, height: height * 0.45)
-            if let label = item.response?.label {
-                Text(label).font(.system(size: max(12, height * 0.22), weight: .semibold))
-                    .foregroundStyle(Instrument.ivory)
-                    .layoutPriority(1)
-            }
-            Text(item.title).help(item.title + " · " + item.calendarName)
-            Spacer(minLength: 0)
-            Text(live ? "Live · " + RelativeTime.countdown(to: item.end, now: now) + " left" : "in " + RelativeTime.countdown(to: item.start, now: now))
-                .foregroundStyle(live ? mint : Instrument.muted)
-                .monospacedDigit()
-                .layoutPriority(1)
-        }
-        .lineLimit(1)
-        .foregroundStyle(Instrument.ivory)
-        .font(.system(size: fontSize, weight: .semibold))
-        .frame(height: height)
-        .overlay(alignment: .top) { Divider() }
     }
 
     private func footer(now: Date) -> some View {
@@ -274,8 +237,9 @@ struct Spotlight: View {
         let loading = model.verifying && model.lastUpdated == nil
         let none = model.selectedCalendars.isEmpty && !model.stale
         let clear = !loading && !none && !model.stale
+        let clearTitle = idle ? "No meetings in the next \(Glance.windowHours) hours" : "No meetings in the next \(AgendaWeek.dayCount) days"
         let title = loading ? "Checking calendars…" : none ? "No calendars selected" :
-            model.stale ? "Schedule unconfirmed" : "No meetings in the next 4 hours"
+            model.stale ? "Schedule unconfirmed" : clearTitle
         Text(title)
             .font(.system(size: clear ? min(28, max(17, 21 * scale)) : 55 * scale, weight: clear ? .medium : .bold))
             .foregroundStyle(clear ? Color.secondary : Instrument.ivory)
