@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 · 2026-12-18
+
+- Read the countdown right to the edges of the Dock icon. Curved electric cyan digits, a pink **H** or colon, and fine scanlines give it a CRT look. Minutes appear as bare numbers.
+- Lime digits show time left in a live call. Pink marks pending invitations and orange flags a schedule that couldn’t be verified.
+- The icon softens on battery and brightens on AC. A yellow lightning bolt appears during active charging, including when the next four hours are clear.
+- Removed the menu bar coffee cup. Click NextUp in the Dock to reopen the agenda. Background work still stays awake on AC.
+
 ## 0.4.0 · 2026-12-17
 
 - Hide meetings by title across all calendars on this Mac. Right-click a meeting and choose **Always hide this title**, or enter a title in **Display Settings → Hidden meetings**.

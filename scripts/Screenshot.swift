@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Render just the actual countdown view. No Calendar, Keychain or camera access.
+// Render the actual countdown and Dock artwork. No Calendar, Keychain or camera access.
 // Use a fixed, anonymous fixture so no real meeting details enter the image.
 @main
 struct Screenshot {
@@ -26,6 +26,30 @@ struct Screenshot {
             .environment(\.colorScheme, .dark)
             .environment(\.locale, Locale(identifier: "en_GB"))
         try render(diagram, to: "docs/dim-mode.png")
+
+        let state = DockState(meetings: [event], now: start.addingTimeInterval(-231 * 60), stale: false)
+        let supplies: [PowerSupply] = [.battery, .external, .charging]
+        let images = try supplies.map {
+            guard let image = DockFace(state: state, supply: $0).image() else { throw CocoaError(.fileWriteUnknown) }
+            return image
+        }
+        let dock = HStack(spacing: 32) {
+            ForEach(images.indices, id: \.self) { index in
+                VStack(spacing: 10) {
+                    Image(decorative: images[index], scale: 2)
+                        .resizable().interpolation(.high).frame(width: 120, height: 120)
+                        .shadow(color: .black.opacity(0.18), radius: 3, y: 3)
+                    Text(["On battery", "Plugged in", "Charging"][index])
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(hex: "24364A"))
+                }
+            }
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 26)
+        .background(LinearGradient(colors: [Color(hex: "EFF4FA"), Color(hex: "CEDEEE")],
+                                   startPoint: .top, endPoint: .bottom))
+        try render(dock, to: "docs/dock.png")
     }
 
     @MainActor static func render(_ view: some View, to path: String) throws {

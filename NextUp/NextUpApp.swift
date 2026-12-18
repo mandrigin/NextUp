@@ -4,6 +4,13 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var dim: DimMode?
+    var showAgenda: (() -> Void)?
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
+        guard !visible, dim?.active != true, let showAgenda else { return true }
+        showAgenda()
+        return false
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if let dim, dim.active {
@@ -33,7 +40,11 @@ struct NextUpApp: App {
         Window("NextUp", id: "agenda") {
             RootView()
                 .environment(model)
-                .task { delegate.dim = model.dim; await model.start() }
+                .task {
+                    delegate.dim = model.dim
+                    delegate.showAgenda = { [openWindow] in openWindow(id: "agenda") }
+                    await model.start()
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 760)
@@ -48,22 +59,6 @@ struct NextUpApp: App {
                     .keyboardShortcut(",")
                     .disabled(model.dim.active)
             }
-        }
-
-        MenuBarExtra {
-            Text(model.power.status)
-            Text("Lock your Mac with ⌃⌘Q")
-            Divider()
-            Button("Show NextUp") {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "agenda")
-            }
-            .disabled(model.dim.active)
-            Button("Quit NextUp") { NSApp.terminate(nil) }
-        } label: {
-            Image(systemName: model.power.systemHeld ? "cup.and.saucer.fill" : "cup.and.saucer")
-                .accessibilityLabel("NextUp · " + model.power.status)
-                .task { delegate.dim = model.dim; await model.start() }
         }
     }
 }

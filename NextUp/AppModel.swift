@@ -123,8 +123,8 @@ final class AppModel {
     func start() async {
         guard !started else { return }
         started = true
-        dockIcon.start(self)
         power.start()
+        dockIcon.start(self)
         lockMonitor.screenChanged = { [weak self] locked in self?.dim.systemLockChanged(locked) }
         lockMonitor.start { [weak self] in self?.notice = "An audio output couldn’t be muted while locked." }
         await lookupClient()

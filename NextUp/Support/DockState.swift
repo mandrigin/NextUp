@@ -26,7 +26,6 @@ struct DockState: Equatable {
         let live: Bool
         let unconfirmed: Bool
         let label: String
-        let progress: Double
         let nextTick: Date
 
         init(_ meeting: Meeting, now: Date) {
@@ -34,24 +33,19 @@ struct DockState: Equatable {
             unconfirmed = meeting.unconfirmed
             let target = live ? meeting.end : meeting.start
             let reading = CounterReading(interval: target.timeIntervalSince(now))
-            let remaining: Double
             switch reading {
             case let .coarse(hours, minutes):
-                if hours == 0 { label = "\(minutes)m" }
-                else if minutes == 0 { label = "\(hours)h" }
-                else { label = String(format: "%dh%02d", hours, minutes) }
-                remaining = Double(hours * 60 + minutes) * 60
+                if hours == 0 { label = "\(minutes)" }
+                else if minutes == 0 { label = "\(hours)H" }
+                else { label = String(format: "%dH%02d", hours, minutes) }
+                let remaining = Double(hours * 60 + minutes) * 60
                 // Minutes round to nearest. Cross the half-minute boundary before redrawing.
                 nextTick = target.addingTimeInterval(-max(120, remaining - 30) + 0.01)
             case let .precise(minutes, seconds):
                 label = reading.label
-                remaining = Double(minutes * 60 + seconds)
+                let remaining = Double(minutes * 60 + seconds)
                 nextTick = target.addingTimeInterval(1 - remaining)
             }
-            // Fill over the final hour, then drain over the meeting's duration.
-            // Quantize the arc with the digits so they always change together.
-            progress = live ? min(1, remaining / meeting.end.timeIntervalSince(meeting.start))
-                            : max(0, 1 - remaining / 3600)
         }
     }
 }

@@ -3,9 +3,31 @@ import IOKit.ps
 import IOKit.pwr_mgt
 import Observation
 
+enum PowerSupply {
+    case battery, external, charging
+
+    static func current() -> PowerSupply {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue(),
+              type as String == kIOPSACPowerValue else { return .battery }
+
+        // A desktop, a full battery and charging on hold all have AC without charging.
+        guard let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
+            return .external
+        }
+        for source in sources {
+            guard let details = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  details[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
+            if details[kIOPSIsChargingKey] as? Bool == true { return .charging }
+        }
+        return .external
+    }
+}
+
 @MainActor @Observable
 final class PowerKeeper {
-    private(set) var onAC = false
+    private(set) var supply = PowerSupply.battery
+    private var onAC: Bool { supply != .battery }
     private(set) var systemHeld = false
     private(set) var displayHeld = false
     private var systemID: IOPMAssertionID = 0
@@ -37,25 +59,18 @@ final class PowerKeeper {
         update()
     }
 
-    private nonisolated static func externalPower() -> Bool {
-        if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-           let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() {
-            return type as String == kIOPSACPowerValue
-        }
-        return false
-    }
-
-    private let powerSource: () -> Bool
+    private let powerSource: () -> PowerSupply
     private let assertion: (Bool, inout IOPMAssertionID, String, String) -> Bool
 
-    init(powerSource: @escaping () -> Bool = PowerKeeper.externalPower,
+    init(powerSource: @escaping () -> PowerSupply = PowerSupply.current,
          assertion: @escaping (Bool, inout IOPMAssertionID, String, String) -> Bool = PowerKeeper.hold) {
         self.powerSource = powerSource
         self.assertion = assertion
     }
 
     func update() {
-        onAC = powerSource()
+        let current = powerSource()
+        if current != supply { supply = current }
         systemHeld = assertion(onAC, &systemID, "PreventUserIdleSystemSleep", "NextUp keeps background work awake on AC")
         displayHeld = assertion(onAC && showingAgenda, &displayID, "PreventUserIdleDisplaySleep", "NextUp Guard Mode on AC")
     }

@@ -43,10 +43,24 @@ NextUp combines a four-hour countdown with a scrollable seven-day agenda from yo
 - **Time between calls.** Mint coffee cups mark free time between meetings on the same day. An amber bolt groups back-to-back calls. Coral flags overlapping calls. Each group shows how long you’ll be busy, counting overlapping time once.
 - **Hide meetings by title.** Right-click a meeting and choose **Always hide this title**, or press **⌘,** and open **Hidden meetings**. Type a full title and click **Hide**. NextUp ignores capitalization and extra spaces. Matching meetings across all calendars stay out of your agenda, countdown, Dock, reminders and free-time calculations until you click **Show**. Google Calendar stays unchanged.
 
+### Read the Dock
+
+<img src="docs/dock.png" width="496" alt="A 3H51 countdown with softer cyan digits on battery, bright cyan on AC, and a yellow lightning bolt while charging.">
+
+The Dock shows the countdown even when the agenda window is closed. **3H51** means 3 hours and 51 minutes, **18** means 18 minutes, and **0:47** means 47 seconds. Meeting titles stay private.
+
+| Dock color | Meaning |
+| --- | --- |
+| Electric cyan | Time until the next meeting. A checkmark means the next four hours are clear. |
+| Lime | Time left in the live meeting. |
+| Pink | An upcoming invitation is tentative or needs a reply. |
+| Orange | The schedule couldn’t be verified. An exclamation mark appears if there’s no countdown. |
+
+The icon softens on battery and brightens on AC. A yellow bolt appears only while the battery is charging. Click NextUp in the Dock to reopen the agenda, or right-click and choose **Quit**.
+
 ### During the day
 
 - **A quiet countdown.** Large digits show hours and minutes. Seconds appear only in the final two minutes. A live meeting counts down to its end.
-- **A live Dock icon.** Even with the window closed, amber shows time to the featured meeting and mint shows time left while it’s live. The ring fills over the final hour and drains during the meeting. A checkmark means the next four hours are clear. A question mark flags an unconfirmed invitation and an exclamation mark flags a schedule that couldn’t be verified. Meeting titles stay out of the Dock.
 - **Your RSVP at a glance.** Declined invitations disappear, including matching copies on shared calendars. Unanswered and tentative invitations have outlined digits and a status label. They start brightening an hour earlier and reach full brightness when the usual fade would begin. At the default setting, that means starting 90 minutes before the meeting and reaching full brightness 30 minutes before it.
 - **Wake on vibration.** On supported Apple silicon MacBooks, enable this in Display Settings to wake the countdown with a desk tap or footsteps. Sensitivity depends on your desk and floor. The accelerometer runs locally while dimmed. NextUp saves no samples and uses no microphone.
 - **Room light.** Digits shift from red to white as the room brightens. A vibration raises the display to 30–80% for the idle delay, preserving a brighter meeting countdown. Without a light reading, NextUp uses 55% for vibration and the amber and mint colors shown above.
@@ -55,7 +69,7 @@ NextUp combines a four-hour countdown with a scrollable seven-day agenda from yo
 - **Automatic dimming.** A bar drains over the idle delay. After 15 seconds of inactivity by default, the agenda fades according to how soon the next meeting starts. Adjust the idle delay and lead time, preview the fade or enable optional CRT effects.
 - **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Guard Mode. It saves no frames and sends no video.
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
-- **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery. The menu bar coffee cup reopens the agenda or quits the app.
+- **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery.
 
 ## Install
 
@@ -116,7 +130,7 @@ open build/NextUp.app
 The tests use mock Google responses, a local OAuth callback listener and isolated Keychain entries. No Google account is needed. For a stable development signature, put your own `DEVELOPMENT_TEAM` and `CODE_SIGN_IDENTITY` settings in the ignored `Local.xcconfig`. Changing signatures can trigger another Keychain prompt.
 
 - `./scripts/package.sh` builds and verifies the universal app, ZIP and checksum in `dist/`.
-- `./scripts/screenshot.sh` renders the screenshot and dimming diagram from the SwiftUI countdown using fictional data.
+- `./scripts/screenshot.sh` renders the countdown, dimming diagram and Dock icons using fictional data.
 - `bash Artwork/package-icon.sh` regenerates the app icon from its PNG source.
 
 Contributions are welcome. Include a test for behavior changes and use fictional events in any UI examples.

@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 var failures = 0
 
@@ -326,7 +327,7 @@ do {
     let visible = restored.visible(schedule)
     check(visible == [similar], "hidden titles persist across restarts and accounts without hiding partial matches")
     check(Glance(meetings: visible, now: now).featured == similar &&
-          DockState(meetings: visible, now: now, stale: true).countdown?.label == "15m",
+          DockState(meetings: visible, now: now, stale: true).countdown?.label == "15",
           "a hidden invitation cannot drive the countdown or cached Dock reading")
     restored.hide(similar.title)
     check(restored.visible(schedule).isEmpty, "multiple title rules can hide every meeting")
@@ -408,33 +409,37 @@ func dock(_ meetings: [Meeting], at date: Date, stale: Bool = false) -> DockStat
     DockState(meetings: meetings, now: date, stale: stale)
 }
 let upcoming = dock([active, next, later], at: now)
-check(upcoming.countdown?.label == "12m" && upcoming.countdown?.live == false &&
-      upcoming.countdown?.progress == 0.8, "Dock follows the agenda's next call and fills the final hour")
+check(upcoming.countdown?.label == "12" && upcoming.countdown?.live == false,
+      "Dock follows the next call and drops the minutes suffix")
 check(upcoming == dock([next], at: now.addingTimeInterval(15)), "Dock skips identical readings between ticks")
-check(dock([item("hour", 60)], at: now).countdown?.label == "1h" &&
-      dock([item("long", 125)], at: now).countdown?.label == "2h05", "Dock distinguishes hours from seconds")
+check(dock([item("hour", 60)], at: now).countdown?.label == "1H" &&
+      dock([item("long", 125)], at: now).countdown?.label == "2H05", "Dock distinguishes hours from seconds")
 check(dock([next], at: next.start.addingTimeInterval(-120)).countdown?.label == "2:00" &&
       dock([next], at: next.start.addingTimeInterval(-0.2)).countdown?.label == "0:01", "Dock shows seconds through the last instant")
 let following = item("following", 45)
 let justStarted = dock([next, following], at: next.start).countdown
-check(justStarted?.live == true && justStarted?.label == "30m" && justStarted?.progress == 1,
+check(justStarted?.live == true && justStarted?.label == "30",
       "Dock changes to time left at the start")
-check(dock([next, following], at: next.start.addingTimeInterval(60)).countdown?.label == "32m",
+check(dock([next, following], at: next.start.addingTimeInterval(60)).countdown?.label == "32",
       "Dock follows the agenda when the first live minute ends")
 check(dock([active], at: active.end.addingTimeInterval(-59)).countdown?.label == "0:59" &&
       dock([active], at: active.end).countdown == nil, "Dock counts down the end of a live call and clears")
 var invitationInDock = next
 invitationInDock.response = .tentative
 let savedDock = dock([invitationInDock], at: now, stale: true)
-check(savedDock.stale && savedDock.countdown?.unconfirmed == true && savedDock.countdown?.label == "12m",
+check(DockFace(state: dock([invitationInDock], at: now), supply: .external).tone == .pending &&
+      DockFace(state: savedDock, supply: .external).tone == .stale &&
+      DockFace(state: dock([active], at: now), supply: .external).tone == .live,
+      "Dock distinguishes pending, saved and live readings")
+check(savedDock.stale && savedDock.countdown?.unconfirmed == true && savedDock.countdown?.label == "12",
       "Dock retains the saved countdown and marks unconfirmed invitations")
 invitationInDock.response = .declined
 let clearDock = dock([invitationInDock, later], at: now)
 check(clearDock.countdown == nil && clearDock != dock([], at: now, stale: true),
       "Dock distinguishes a clear four-hour window from a sync failure")
-check(clearDock.nextUpdate.map { dock([later], at: $0).countdown?.label == "4h" } == true &&
+check(clearDock.nextUpdate.map { dock([later], at: $0).countdown?.label == "4H" } == true &&
       dock([], at: now).nextUpdate == nil, "Dock wakes when the next meeting enters the window")
-check(upcoming.nextUpdate.map { $0 > now.addingTimeInterval(30) && dock([next], at: $0).countdown?.label == "11m" } == true,
+check(upcoming.nextUpdate.map { $0 > now.addingTimeInterval(30) && dock([next], at: $0).countdown?.label == "11" } == true,
       "Dock waits for the next rounded minute")
 let twoMinutes = dock([next], at: next.start.addingTimeInterval(-125))
 check(twoMinutes.nextUpdate.map { dock([next], at: $0).countdown?.label == "2:00" } == true &&
@@ -442,6 +447,34 @@ check(twoMinutes.nextUpdate.map { dock([next], at: $0).countdown?.label == "2:00
       "Dock wakes at the seconds threshold and the call start")
 check(dock([next, following], at: next.start.addingTimeInterval(55)).nextUpdate == next.start.addingTimeInterval(60),
       "Dock switches calls before the next rounded minute")
+
+// Check the actual artwork at Dock size. A color change must work without a countdown tick.
+func dockPixels(_ state: DockState, _ supply: PowerSupply) -> [UInt8] {
+    let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.interpolationQuality = .high
+    context.draw(DockFace(state: state, supply: supply).image()!, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+    return Array(UnsafeBufferPointer(start: context.data!.assumingMemoryBound(to: UInt8.self), count: 64 * 64 * 4))
+}
+do {
+    let long = dock([item("long", 231)], at: now)
+    let battery = dockPixels(long, .battery), plugged = dockPixels(long, .external), charging = dockPixels(long, .charging)
+    let pixels = stride(from: 0, to: plugged.count, by: 4)
+    let cyan = pixels.filter { plugged[$0] < 150 && plugged[$0 + 1] > 170 && plugged[$0 + 2] > 170 }
+    check(long.countdown?.label == "3H51" && cyan.contains { $0 / 4 % 64 <= 3 } &&
+          cyan.contains { $0 / 4 % 64 >= 60 } && cyan.contains { $0 / 256 <= 3 } && cyan.contains { $0 / 256 >= 60 },
+          "curved cyan digits touch all four edges of the glass")
+    check(plugged[3] == 0 && pixels.contains { plugged[$0] > 190 && plugged[$0 + 1] < 150 && plugged[$0 + 2] > 140 },
+          "Dock has transparent corners and a contrasting pink H")
+    check(cyan.contains { battery[$0 + 1] < 190 && plugged[$0 + 1] > 215 },
+          "battery dims the digits even when the time is unchanged")
+    func hasBolt(_ image: [UInt8]) -> Bool {
+        pixels.contains { image[$0] > 200 && image[$0 + 1] > 170 && image[$0 + 2] < 110 }
+    }
+    check(hasBolt(charging) && !hasBolt(plugged) && !hasBolt(battery) && hasBolt(dockPixels(clearDock, .charging)),
+          "bolt appears only during active charging, including when clear")
+}
 check(RelativeTime.countdown(to: now.addingTimeInterval(7.9), now: now) == "0:08", "no zero-minute countdown")
 func intensity(_ seconds: Double) -> Double {
     Glance.intensity(secondsToStart: seconds, leadMinutes: 30, faint: false)
@@ -562,20 +595,26 @@ audio.restore()
 check(devices.muted == [1: 0, 2: 1, 3: 0] && devices.volume == Float(0.36).bitPattern, "unlock preserves prior mute and volume")
 devices.outputs = [5]
 check(!audio.silence(), "unsupported output warning")
-final class TestSource { var plugged = false }
+final class TestSource { var supply = PowerSupply.battery }
 let source = TestSource()
-let keeper = PowerKeeper(powerSource: { source.plugged }, assertion: { enabled, id, _, _ in
+let keeper = PowerKeeper(powerSource: { source.supply }, assertion: { enabled, id, _, _ in
     id = enabled ? 1 : 0
     return enabled
 })
 keeper.showingAgenda = true
 check(!keeper.systemHeld && !keeper.displayHeld, "no sleep prevention on battery")
-source.plugged = true
+source.supply = .external
 keeper.update()
-check(keeper.systemHeld && keeper.displayHeld, "AC and dim holds display and system")
+check(keeper.supply == .external && keeper.systemHeld && keeper.displayHeld, "AC and dim holds display and system")
+source.supply = .charging
+keeper.update()
+check(keeper.supply == .charging && keeper.systemHeld && keeper.displayHeld, "charging keeps both AC assertions")
+source.supply = .external
+keeper.update()
+check(keeper.supply == .external && keeper.systemHeld && keeper.displayHeld, "charging can pause without unplugging")
 keeper.showingAgenda = false
 check(keeper.systemHeld && !keeper.displayHeld, "AC and lock keeps system awake only")
-source.plugged = false
+source.supply = .battery
 keeper.update()
 check(!keeper.systemHeld && !keeper.displayHeld, "unplug releases both")
 keeper.stop()
