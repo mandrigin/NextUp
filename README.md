@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/mandrigin/NextUp/releases/latest">Download for macOS</a> ·
+  <a href="android/README.md">Fairphone &amp; Android</a> ·
   <a href="#connect-google-calendar">Connect Google Calendar</a> ·
   <a href="#build-from-source">Build from source</a> ·
   <a href="LICENSE">Apache 2.0</a>
