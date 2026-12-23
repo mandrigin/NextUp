@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DisplaySettings: View {
-    private enum Pane { case guardMode, hidden }
+    private enum Pane { case guardMode, hidden, scheduler }
     @Environment(\.dismiss) private var dismiss
     @State private var pane = Pane.guardMode
 
@@ -11,11 +11,12 @@ struct DisplaySettings: View {
                 Picker("Display Settings", selection: $pane) {
                     Text("Guard Mode").tag(Pane.guardMode)
                     Text("Hidden meetings").tag(Pane.hidden)
+                    Text("Scheduler").tag(Pane.scheduler)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 Button("Done") { dismiss() }
-                    .keyboardShortcut(pane == .guardMode ? .defaultAction : nil)
+                    .keyboardShortcut(pane == .hidden ? nil : .defaultAction)
             }
             switch pane {
             case .guardMode:
@@ -27,11 +28,46 @@ struct DisplaySettings: View {
                 .scrollBounceBehavior(.basedOnSize)
             case .hidden:
                 HiddenMeetingSettings()
+            case .scheduler:
+                SchedulerSettings()
             }
         }
         .frame(width: 460, height: 550)
         .padding(24)
         .onExitCommand { dismiss() }
+    }
+}
+
+private struct SchedulerSettings: View {
+    @AppStorage(SchedulerProvider.preference) private var provider = SchedulerProvider.codex
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Find a time").font(.title2.bold()).foregroundStyle(.primary)
+            Text("Open Chat with ⌘J. Ask for a time, then refine it with messages like “after 2 pm” or “what about Friday?”")
+            Picker("Chat with", selection: $provider) {
+                ForEach(SchedulerProvider.allCases) { option in
+                    Text(option.name).tag(option)
+                }
+            }.pickerStyle(.segmented)
+            Label(provider.model, systemImage: "sparkles")
+                .font(.headline).foregroundStyle(.primary)
+            if provider.executable == nil {
+                Text("Install \(provider.name) and sign in for AI chat. You can still use Check only.")
+                    .foregroundStyle(Instrument.amber)
+            } else {
+                Text("Uses your existing \(provider.name) sign-in. Its model may run on a remote server and use your quota.")
+            }
+            Divider()
+            Label("What leaves this Mac", systemImage: "lock.shield")
+                .font(.headline).foregroundStyle(.primary)
+            Text("Chat uses the seven-day agenda on this Mac. Hidden meetings and busy all-day events still block time.")
+            Text("\(provider.name) receives your masked message, recent conversation, busy dates and times, and per-chat hashes of visible titles. Calendar IDs, notes, locations and attendees stay on this Mac.")
+            Text("NextUp masks known titles, links and contact details. Other words you type can reach the provider. Choose Check only for a local search.")
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

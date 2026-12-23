@@ -3,9 +3,30 @@ import SwiftUI
 struct MeetingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("alwaysOnTop") private var alwaysOnTop = false
+    @State private var chat = SchedulerChat()
 
     var body: some View {
-        AgendaView(overlay: false)
+        GeometryReader { area in
+            // Never resize the app window to fit a message. Give small windows
+            // a single pane, leaving the full agenda available at wider sizes.
+            let split = area.size.width >= 1100
+            HStack(spacing: 0) {
+                if !model.showScheduler || split {
+                    AgendaView(overlay: false)
+                }
+                if model.showScheduler {
+                    if split { Divider() }
+                    SchedulerView(chat: chat)
+                        .frame(width: split ? min(480, area.size.width * 0.36) : area.size.width)
+                }
+            }
+        }
+            .onChange(of: Set(model.selectedCalendars.map(CalendarKey.init))) { chat.clear() }
+            .onChange(of: model.hiddenMeetings.titles) { chat.clear() }
+            .onDisappear {
+                chat.clear()
+                model.showScheduler = false
+            }
             .task {
                 while !Task.isCancelled {
                     if !model.dim.active { model.dim.updateLight() }
@@ -14,6 +35,13 @@ struct MeetingsView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button { model.showScheduler.toggle() } label: {
+                        Label("Chat", systemImage: model.showScheduler ? "bubble.left.fill" : "bubble.left")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .keyboardShortcut("j")
+                    .disabled(model.dim.active || model.isSigningIn)
+                    .help("Toggle scheduling chat (⌘J)")
                     Button { Task { await model.retry() } } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
@@ -53,6 +81,19 @@ struct MeetingTitleMenu: View {
 
     var body: some View {
         if let meeting, !model.dim.active {
+            if let url = meeting.access?.join {
+                Button("Join in Chrome", systemImage: "video") { model.open(url, for: meeting) }
+            }
+            if meeting.canRespond {
+                Button("Respond to invitation…", systemImage: "envelope") { model.review(meeting) }
+            }
+            if let page = meeting.access?.calendar {
+                Button("Open in Google Calendar", systemImage: "calendar") { model.open(page, for: meeting) }
+            }
+            if meeting.isLive(at: .now) {
+                Button("Dismiss live meeting", systemImage: "checkmark.circle") { model.dismissLive(meeting) }
+            }
+            Divider()
             Button("Always hide this title", systemImage: "eye.slash") {
                 model.hiddenMeetings.hide(meeting.title)
             }
@@ -85,8 +126,9 @@ struct AgendaView: View {
                         }
                     }
                     if week.hasRows {
+                        let hasConflicts = week.days.contains { $0.blocks.contains(where: \.overlaps) }
                         UpcomingAgenda(week: week, now: now, rowHeight: min(76, max(40, size.height * 0.064)))
-                            .frame(height: week.featured == nil ? nil : size.height * 0.37)
+                            .frame(height: week.featured == nil ? nil : size.height * (hasConflicts ? 0.43 : 0.37))
                             .padding(.horizontal, 8)
                             .padding(.top, 8)
                     }
@@ -173,7 +215,7 @@ struct AgendaView: View {
             }
             Spacer()
             Label(model.power.status, systemImage: model.power.systemHeld ? "cup.and.saucer.fill" : "battery.50")
-                .help("NextUp keeps this Mac awake on AC even when locked. The display can sleep outside Guard Mode.")
+                .help("NextUp prevents idle sleep on AC and optionally on battery, even when locked. The display can sleep outside Guard Mode.")
             Text("·  Lock Mac  ⌃⌘Q")
         }
         .foregroundStyle(Instrument.muted)
@@ -219,7 +261,6 @@ struct Spotlight: View {
                 }
                     .font(.system(size: max(14, 26 * scale), weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .accessibilityHidden(true)
                     .padding(.bottom, 20 * scale)
 
                 DurationDisplay(reading: reading, color: accent, effects: phosphor, outlined: meeting.unconfirmed)
@@ -244,6 +285,7 @@ struct Spotlight: View {
                     RoundedRectangle(cornerRadius: 2).fill(Color(hex: meeting.calendarColor))
                         .frame(width: 14 * scale, height: 14 * scale)
                     Text(meeting.calendarName)
+                    if !idle { MeetingMenuButton(meeting: meeting) }
                 }
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .font(.system(size: 26 * scale, weight: .medium, design: .monospaced))

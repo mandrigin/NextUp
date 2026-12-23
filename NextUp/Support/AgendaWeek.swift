@@ -20,7 +20,8 @@ struct AgendaWeek {
         let overlaps: Bool
         let freeBefore: DateInterval?
 
-        var id: String { meetings[0].id }
+        // An overnight meeting can be first in two different day sections.
+        var id: String { "\(meetings[0].id)@\(interval.start.timeIntervalSinceReferenceDate)" }
     }
 
     let featured: Meeting?
@@ -66,9 +67,24 @@ struct AgendaWeek {
             if first.id == featured?.id && calls.count == 1 && gap == nil { continue }
             // Group before splitting at midnight so overnight calls still block time.
             for (date, rows) in Dictionary(grouping: calls, by: day) {
+                let freeBefore = date == day(of: first) ? gap : nil
+                if overlaps, let tomorrow = calendar.date(byAdding: .day, value: 1, to: date) {
+                    // A call starting yesterday must also appear alongside a call
+                    // it conflicts with today. Clip the drawing, not the event.
+                    let visible = calls.filter { $0.start < tomorrow && $0.end > date }
+                    let conflict = zip(visible, visible.dropFirst()).contains { $1.start < $0.end }
+                    let entries = conflict ? visible : rows
+                    let slice = DateInterval(start: max(date, entries[0].start),
+                                             end: min(tomorrow, entries.map(\.end).max()!))
+                    grouped[date, default: []].append(Block(
+                        meetings: entries, interval: slice, count: entries.count,
+                        overlaps: conflict, freeBefore: freeBefore
+                    ))
+                    continue
+                }
                 grouped[date, default: []].append(Block(
                     meetings: rows, interval: interval, count: calls.count, overlaps: overlaps,
-                    freeBefore: date == day(of: first) ? gap : nil
+                    freeBefore: freeBefore
                 ))
             }
         }

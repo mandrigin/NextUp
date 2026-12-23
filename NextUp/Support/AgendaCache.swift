@@ -1,5 +1,19 @@
 import Foundation
 
+struct AgendaAvailability {
+    struct Block {
+        let interval: DateInterval
+        let title: String?
+    }
+
+    enum Failure: Error {
+        case noSelection, incomplete, outsideWeek(Date)
+    }
+
+    let updated: Date
+    let blocks: [Block]
+}
+
 struct CalendarKey: Codable, Hashable, Sendable {
     let account: String
     let id: String
@@ -18,16 +32,49 @@ struct AgendaCache: Codable {
         let updated: Date
         let meetings: [Meeting]
         var declined: Set<String>?
+        var through: Date?
+        var allDayBusy: [DateInterval]?
     }
 
     var calendars: [GCalCalendar] = []
     private(set) var snapshots: [CalendarKey: Snapshot] = [:]
 
     // Missing means a failed request. A successful empty array really does clear a calendar.
-    mutating func apply(_ result: MeetingLoadResult, at date: Date) {
+    mutating func apply(_ result: MeetingLoadResult, at date: Date, through: Date? = nil) {
         for (key, events) in result.successful {
-            snapshots[key] = Snapshot(updated: date, meetings: events, declined: result.declined[key])
+            snapshots[key] = Snapshot(updated: date, meetings: events, declined: result.declined[key],
+                                      through: through, allDayBusy: result.allDayBusy[key])
         }
+    }
+
+    /// Scheduling only reads the agenda. A missing snapshot must never look like an empty day.
+    func availability(in window: DateInterval, selected: Set<String>, now: Date,
+                      hidden: HiddenMeetings) throws -> AgendaAvailability {
+        guard !selected.isEmpty else { throw AgendaAvailability.Failure.noSelection }
+        let end = AgendaWeek.end(from: now)
+        guard window.end <= end else { throw AgendaAvailability.Failure.outsideWeek(end) }
+        let keys = Set(calendars.filter { selected.contains($0.id) }.map(CalendarKey.init))
+        guard Set(keys.map(\.id)) == selected else { throw AgendaAvailability.Failure.incomplete }
+        var blocks: [AgendaAvailability.Block] = []
+        var updated = now
+        func overlaps(_ item: DateInterval) -> Bool { item.start < window.end && item.end > window.start }
+        for key in keys {
+            guard let snapshot = snapshots[key], snapshot.updated <= now,
+                  snapshot.updated.addingTimeInterval(Self.snapshotLifetime) > now,
+                  let through = snapshot.through, through >= window.end,
+                  let allDay = snapshot.allDayBusy else { throw AgendaAvailability.Failure.incomplete }
+            updated = min(updated, snapshot.updated)
+            for item in allDay where overlaps(item) {
+                blocks.append(.init(interval: item, title: nil))
+            }
+        }
+        var agenda = self
+        agenda.snapshots = snapshots.filter { keys.contains($0.key) }
+        for meeting in agenda.meetings where meeting.start < window.end && meeting.end > window.start {
+            let interval = DateInterval(start: meeting.start, end: meeting.end)
+            blocks.append(.init(interval: interval, title: hidden.contains(meeting.title) ? nil : meeting.title))
+        }
+        return AgendaAvailability(updated: updated, blocks: blocks)
     }
 
     mutating func retain(accounts: [String], selected: Set<String>, now: Date) {

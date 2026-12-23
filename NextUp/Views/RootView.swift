@@ -17,7 +17,16 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         .frame(minWidth: 760, minHeight: 520)
         .background(WindowAccessor(alwaysOnTop: alwaysOnTop))
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Toggle("Keep awake on battery", isOn: Bindable(model.power).keepAwakeOnBattery)
+                    .toggleStyle(.checkbox)
+                    .fixedSize()
+                    .help("Prevent idle sleep on battery while NextUp is running, even with this window closed. Uses more battery.")
+            }
+        }
         .sheet(isPresented: $model.showSettings) { DisplaySettings().environment(model) }
+        .sheet(item: $model.meetingPanel) { item in MeetingPanel(request: item).environment(model) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             model.power.stop()
         }
@@ -50,7 +59,7 @@ struct SetupView: View {
                 Text(message).foregroundStyle(.orange)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("NextUp only asks for read-only access to your calendars. Tokens are stored in your Keychain.")
+                Text("NextUp starts with read-only calendar access. Responding to an invitation in NextUp requires separate permission. Tokens stay in Keychain.")
                 Text("Google may require sign-in again after seven days for external projects in Testing.")
                 Text("The file is copied to `\(ClientFile.installedLocation.path.abbreviatingWithTilde)`.")
             }
@@ -108,7 +117,7 @@ struct SignInView: View {
         VStack(spacing: 26) {
             Text("Sign in to Google Calendar")
                 .font(.system(size: 46, weight: .bold, design: .rounded))
-            Text("A Google sign-in page opens in your browser.\nNextUp gets read-only access; the token stays in your Keychain.")
+            Text("Google sign-in opens in your browser. Calendar access starts read-only. Your token stays in Keychain.")
                 .font(.system(size: 19))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -81,11 +81,6 @@ struct UpcomingAgenda: View {
 
     private var detailSize: CGFloat { max(12, rowHeight * 0.31) }
 
-    private func timeRange(_ interval: DateInterval) -> String {
-        let start = interval.start.formatted(.dateTime.hour().minute())
-        return start + " – " + RelativeTime.clock(interval.end, relativeTo: interval.start)
-    }
-
     private func duration(_ interval: DateInterval) -> String {
         interval.duration < 60 ? "<1 min" : RelativeTime.duration(Int(interval.duration / 60))
     }
@@ -94,7 +89,7 @@ struct UpcomingAgenda: View {
         HStack(spacing: 10) {
             Image(systemName: "cup.and.saucer")
             Text("\(duration(gap)) free").fontWeight(.semibold)
-            Text(timeRange(gap)).monospacedDigit().foregroundStyle(Instrument.muted)
+            Text(RelativeTime.range(of: gap)).monospacedDigit().foregroundStyle(Instrument.muted)
             Rectangle().fill(Instrument.mint.opacity(0.17)).frame(height: 1)
         }
         .font(.system(size: detailSize))
@@ -104,17 +99,25 @@ struct UpcomingAgenda: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func calls(_ block: AgendaWeek.Block, today: Bool) -> some View {
+    @ViewBuilder private func calls(_ block: AgendaWeek.Block, today: Bool) -> some View {
+        if block.overlaps {
+            OverlapCalendar(block: block, now: now, featured: week.featured?.id, rowHeight: rowHeight)
+        } else {
+            rows(block, today: today)
+        }
+    }
+
+    private func rows(_ block: AgendaWeek.Block, today: Bool) -> some View {
         let grouped = block.count > 1
-        let accent = block.overlaps ? Color(hex: "FF937B") : Instrument.amber
+        let accent = Instrument.amber
         return VStack(spacing: 0) {
             if grouped {
                 HStack(spacing: 10) {
-                    Image(systemName: block.overlaps ? "square.on.square.fill" : "bolt.fill")
-                    Text(block.overlaps ? "Overlapping" : "Back to back").fontWeight(.bold)
+                    Image(systemName: "bolt.fill")
+                    Text("Back to back").fontWeight(.bold)
                     Text("\(block.count) calls · \(duration(block.interval))")
                     Spacer()
-                    Text(timeRange(block.interval)).monospacedDigit()
+                    Text(RelativeTime.range(of: block.interval)).monospacedDigit()
                 }
                 .lineLimit(1)
                 .font(.system(size: detailSize, weight: .medium))
@@ -173,6 +176,7 @@ struct UpcomingAgenda: View {
             .foregroundStyle(live ? Instrument.mint : Instrument.muted)
             .monospacedDigit()
             .layoutPriority(1)
+            MeetingMenuButton(meeting: meeting)
         }
         .lineLimit(1)
         .foregroundStyle(Instrument.ivory)

@@ -233,7 +233,7 @@ check(
 check(tokenCalls.n == 1, "one token refresh after calendarList")
 let epoch = Date(timeIntervalSince1970: 0)
 let far = Date(timeIntervalSince1970: 2_000_000_000)
-let events = try await accountSession.events(calendarID: "#holiday@group.v.calendar.google.com", from: epoch, to: far)
+let events = try await accountSession.events(calendarID: "#holiday@group.v.calendar.google.com", from: epoch, to: far).items
 check(events.count == 9 && tokenCalls.n == 2, "401 -> refresh -> retry", detail: "\(events.count) events, \(tokenCalls.n) token calls")
 let eventsRequest = MockURLProtocol.requests.last!
 check(eventsRequest.url?.absoluteString.contains("/calendars/%23holiday%40group.v.calendar.google.com/events?") == true, "calendar id percent-encoded", detail: eventsRequest.url?.absoluteString ?? "")
@@ -403,6 +403,50 @@ do {
     let crossDay = AgendaWeek(meetings: [tomorrow, midnight], now: start, calendar: zurich)
     check(crossDay.days[1].blocks.first?.count == 2 && crossDay.days[2].blocks.first?.meetings == [midnight] &&
           crossDay.days[2].blocks.first?.freeBefore == nil, "preserve a continuous group across midnight under both dates")
+
+    func call(_ id: String, _ beginning: Int, _ finish: Int) -> Meeting {
+        Meeting(id: id, title: id, start: featured.start.addingTimeInterval(Double(beginning * 60)),
+                end: featured.start.addingTimeInterval(Double(finish * 60)),
+                calendarName: "Studio", calendarColor: "#ffffff", account: "test")
+    }
+    func layout(_ calls: [Meeting]) -> OverlapLayout {
+        let week = AgendaWeek(meetings: calls, now: start, calendar: zurich)
+        return OverlapLayout(block: week.days[0].blocks[0], rowHeight: 44)
+    }
+    let pair = layout([call("a", 0, 45), call("b", 15, 60)])
+    check(pair.columns == 2 && pair.overlapDuration == 1800 &&
+          pair.conflicts.first?.start == pair.cards[1].interval.start &&
+          pair.conflicts.first?.end == pair.cards[0].interval.end,
+          "offset calls have two columns and only the simultaneous minutes are marked")
+    check(abs(pair.position(featured.start.addingTimeInterval(30 * 60)) - pair.height / 2) < 0.001,
+          "current time is interpolated on the common axis")
+    let nested = layout([call("outer", 0, 120), call("early", 0, 20), call("nested", 5, 15),
+                         call("next", 20, 45), call("one minute", 60, 61), call("after", 120, 150)])
+    check(nested.columns == 3 && nested.cards.map(\.column) == [0, 1, 2, 1, 1, 0] &&
+          nested.cards.map(\.span) == [1, 1, 1, 2, 2, 3],
+          "longest simultaneous start leads and free columns are reused and expanded")
+    check(nested.conflicts.count == 2 && nested.overlapDuration == 46 * 60,
+          "triple bookings count once and disjoint conflicts exclude the gap")
+    check(nested.cards.allSatisfy {
+        nested.position($0.interval.end) - nested.position($0.interval.start) >= 51.99
+    }, "even a one-minute event has room for a title and clock")
+    let labels = nested.labels(minimumSpacing: 22)
+    check(labels.first?.y == 0 && labels.last?.y == nested.height &&
+          zip(labels, labels.dropFirst()).allSatisfy { $1.y - $0.y >= 22 },
+          "dense time labels have space without dropping either endpoint")
+    let simultaneous = layout((0..<9).map { call("call \($0)", 0, 30) })
+    check(simultaneous.columns == 9 && simultaneous.overlapDuration == 1800 &&
+          Set(simultaneous.cards.map(\.column)).count == 9, "dense conflicts keep every meeting accessible")
+    let overnightCall = Meeting(id: "cross", title: "cross", start: tomorrow.start,
+                                end: tomorrow.end.addingTimeInterval(900), calendarName: "Studio",
+                                calendarColor: "#fff", account: "test")
+    let overnightWeek = AgendaWeek(meetings: [overnightCall, midnight], now: start, calendar: zurich)
+    let before = overnightWeek.days[1].blocks[0]
+    let afterMidnight = overnightWeek.days[2].blocks[0]
+    let overnightLayout = OverlapLayout(block: afterMidnight, rowHeight: 44)
+    check(before.id != afterMidnight.id && !before.overlaps && afterMidnight.overlaps &&
+          overnightLayout.overlapDuration == 900 && afterMidnight.interval.start == midnight.start &&
+          overnightLayout.cards.count == 2, "carry overnight meetings into the next day's conflict without duplicate group IDs")
 }
 
 func dock(_ meetings: [Meeting], at date: Date, stale: Bool = false) -> DockState {
@@ -595,29 +639,65 @@ audio.restore()
 check(devices.muted == [1: 0, 2: 1, 3: 0] && devices.volume == Float(0.36).bitPattern, "unlock preserves prior mute and volume")
 devices.outputs = [5]
 check(!audio.silence(), "unsupported output warning")
-final class TestSource { var supply = PowerSupply.battery }
-let source = TestSource()
-let keeper = PowerKeeper(powerSource: { source.supply }, assertion: { enabled, id, _, _ in
-    id = enabled ? 1 : 0
-    return enabled
-})
-keeper.showingAgenda = true
-check(!keeper.systemHeld && !keeper.displayHeld, "no sleep prevention on battery")
-source.supply = .external
-keeper.update()
-check(keeper.supply == .external && keeper.systemHeld && keeper.displayHeld, "AC and dim holds display and system")
-source.supply = .charging
-keeper.update()
-check(keeper.supply == .charging && keeper.systemHeld && keeper.displayHeld, "charging keeps both AC assertions")
-source.supply = .external
-keeper.update()
-check(keeper.supply == .external && keeper.systemHeld && keeper.displayHeld, "charging can pause without unplugging")
-keeper.showingAgenda = false
-check(keeper.systemHeld && !keeper.displayHeld, "AC and lock keeps system awake only")
-source.supply = .battery
-keeper.update()
-check(!keeper.systemHeld && !keeper.displayHeld, "unplug releases both")
-keeper.stop()
+do {
+    let suite = "NextUp.power-tests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    final class TestSource { var supply = PowerSupply.battery }
+    let source = TestSource()
+    @MainActor func makeKeeper() -> PowerKeeper {
+        PowerKeeper(defaults: defaults, powerSource: { source.supply }, assertion: { enabled, id, _, _ in
+            id = enabled ? 1 : 0
+            return enabled
+        })
+    }
+    let keeper = makeKeeper()
+    keeper.showingAgenda = true
+    check(!keeper.keepAwakeOnBattery && !keeper.systemHeld && !keeper.displayHeld &&
+          keeper.status == "On battery · Normal sleep", "battery sleep prevention starts off")
+    source.supply = .external
+    keeper.update()
+    check(keeper.supply == .external && keeper.systemHeld && keeper.displayHeld, "AC and dim holds display and system")
+    source.supply = .charging
+    keeper.update()
+    check(keeper.supply == .charging && keeper.systemHeld && keeper.displayHeld, "charging keeps both AC assertions")
+    source.supply = .external
+    keeper.update()
+    check(keeper.supply == .external && keeper.systemHeld && keeper.displayHeld, "charging can pause without unplugging")
+    keeper.showingAgenda = false
+    check(keeper.systemHeld && !keeper.displayHeld, "AC and lock keeps system awake only")
+    source.supply = .battery
+    keeper.update()
+    check(!keeper.systemHeld && !keeper.displayHeld, "unplug releases both")
+    keeper.keepAwakeOnBattery = true
+    check(keeper.systemHeld && !keeper.displayHeld && keeper.status == "Awake on battery" &&
+          keeper.supply == .battery, "battery checkbox takes effect immediately without changing the Dock power state")
+    keeper.showingAgenda = true
+    check(keeper.systemHeld && keeper.displayHeld, "battery opt-in also keeps the Guard Mode display awake")
+    keeper.keepAwakeOnBattery = false
+    check(!keeper.systemHeld && !keeper.displayHeld, "unchecking on battery releases both assertions immediately")
+    source.supply = .external
+    keeper.update()
+    keeper.keepAwakeOnBattery = true
+    check(keeper.systemHeld && keeper.displayHeld && keeper.status == "Awake on AC",
+          "battery choice can be set while plugged in")
+    source.supply = .battery
+    keeper.update()
+    check(keeper.systemHeld && keeper.displayHeld, "opt-in keeps both assertions on unplug in Guard Mode")
+    keeper.showingAgenda = false
+    check(keeper.systemHeld && !keeper.displayHeld, "leaving Guard Mode on battery lets the display sleep")
+    keeper.stop()
+    check(!keeper.systemHeld && !keeper.displayHeld, "stopping releases sleep prevention even when opted in")
+    let restored = makeKeeper()
+    restored.update()
+    check(restored.keepAwakeOnBattery && restored.systemHeld && !restored.displayHeld, "battery opt-in survives relaunch")
+    source.supply = .charging
+    restored.keepAwakeOnBattery = false
+    check(restored.systemHeld && !restored.displayHeld && !makeKeeper().keepAwakeOnBattery,
+          "unchecking while charging saves the choice without affecting AC")
+    restored.stop()
+}
+
 var hidden = LiveDismissals()
 check(!hidden.dismiss(next, at: now), "future meeting cannot be dismissed")
 check(!hidden.dismiss(active, at: active.end), "ended meeting cannot be dismissed")
@@ -678,5 +758,7 @@ check(desk.observe(SIMD3(0,0,1.008), at: 0.65), "two footfalls trigger")
 check(!desk.observe(SIMD3(0,0,1.07), at: 0.9), "cooldown avoids repeated triggers")
 check(desk.observe(SIMD3(0.07,0,1), at: 2), "single firm desk tap works on a different axis")
 check(!desk.observe(SIMD3(0,0,0), at: 4), "invalid acceleration ignored")
+try await schedulerChecks()
+try await invitationChecks(client)
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

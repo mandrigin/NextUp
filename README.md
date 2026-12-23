@@ -26,7 +26,7 @@ In a trusted space like your home office, use **Guard Mode** (⌘D) as a visual 
 
 Automatic dimming helps preserve your screen. Between meetings, the agenda fades to black so the same text and digits don’t stay on display for hours.
 
-**Plug in for long jobs.** NextUp prevents idle sleep only on AC power. On battery, normal macOS sleep settings apply and your agents may pause.
+**Keep background work running.** NextUp prevents idle sleep while plugged in. To keep jobs running after you unplug, check **Keep awake on battery** in the main window’s toolbar. The checkbox starts off and remembers your choice. Leaving it on uses more battery.
 
 ## Features
 
@@ -38,11 +38,38 @@ NextUp combines a four-hour countdown with a scrollable seven-day agenda from yo
 
 ### Plan the week
 
-![NextUp groups two back-to-back calls in amber and two overlapping calls in coral, with a three-and-a-half-hour break in mint.](docs/agenda.png)
+![Four calls share a time axis, with a coral bar marking the hour of overlap. A 30-minute break separates them from two back-to-back calls.](docs/agenda.png)
 
 - **A seven-day agenda.** Scroll through the rest of today and the next six days. The day and date stay pinned as you scroll, and empty days take up a single line. When the next four hours are clear, the agenda fills the window.
-- **Time between calls.** Mint coffee cups mark free time between meetings on the same day. An amber bolt groups back-to-back calls. Coral flags overlapping calls. Each group shows how long you’ll be busy, counting overlapping time once.
+- **Time between calls.** Mint coffee cups mark free time between meetings on the same day. An amber bolt groups back-to-back calls.
+- **Overlapping calls.** Side-by-side cards use your calendar colors. Read down the time axis to compare start and end times. The coral bar marks minutes with at least two calls, counted once even in a three-way overlap. Very short calls get extra space to keep titles legible. Scroll sideways within a crowded group to see more columns.
 - **Hide meetings by title.** Right-click a meeting and choose **Always hide this title**, or press **⌘,** and open **Hidden meetings**. Type a full title and click **Hide**. NextUp ignores capitalization and extra spaces. Matching meetings across all calendars stay out of your agenda, countdown, Dock, reminders and free-time calculations until you click **Show**. Google Calendar stays unchanged.
+
+### Join a call or reply to an invitation
+
+- Open **•••** beside a meeting on the countdown, agenda or overlap card. Right-clicking the meeting opens the same menu.
+- **Join in Chrome** opens a Google Meet, Zoom, Microsoft Teams or Webex link in Google Chrome. Finish joining on the meeting page. The option appears when NextUp recognizes a supported HTTPS conference link in the synced event.
+- NextUp matches the calendar account to the email address of a Chrome profile. If the match is missing or ambiguous, choose a profile the first time you open a meeting. Change it in **⌘K → Chrome profile** under the account. Google Meet and Google Calendar also receive an account hint. Other providers use the sign-in already active in that Chrome profile.
+- Choose **Respond to invitation**. Select **Accept**, **Maybe** or **Decline**, check the account and click **Send**. This applies to one occurrence on your primary calendar. You can also use **Open in Google Calendar** to reply in Chrome without granting additional access to NextUp.
+- In **Chat**, ask “Accept tomorrow’s design review” or “Join my next call”. NextUp matches the proposed title hash and time to one visible meeting. Click the button to open Chrome or review the response. A chat message alone cannot launch Chrome or send a reply.
+
+The first in-app reply for an account asks for [Google Calendar permission to manage events on calendars you own](https://developers.google.com/workspace/calendar/api/auth). That permission allows reading, creating, editing and deleting events. NextUp uses it only for your RSVP. It checks the signed-in attendee and current occurrence, then sends a [conditional update](https://developers.google.com/workspace/calendar/api/guides/version-resources) using [the participant-only response field](https://developers.google.com/workspace/calendar/api/v3/reference/events#attendeesOmitted). Connecting the account does not send anything to the organizer.
+
+### Schedule a call in chat
+
+Press **⌘J** or click **Chat**. Ask “Can I squeeze in a quarter of an hour after Design Review tomorrow with time for lunch?” and press **Return**. Follow up with “Could we do twice as long?” or “Which morning looks quieter?” Codex or Pi interprets your messages, compares your days and can ask for clarification. Times use your Mac’s clock. The default working hours are 09:00–17:00.
+
+Chat opens beside the agenda in wide windows and fills the content area in narrow ones. Press **Esc** to return to the agenda. Each suggested time includes a date. Click it to copy the date, time and time zone. NextUp cannot book calls or send invitations.
+
+- **AI chat** defaults to the local Codex CLI with [GPT-6 Luna](https://learn.chatgpt.com/docs/models). Switch to Pi and its configured model under **Display Settings → Scheduler**. Install and sign in to the chosen CLI first.
+- **Check only** runs entirely on your Mac. Open the menu below the message box and turn off **Chat with Codex** or **Chat with Pi**. Use simple phrases like “20 minutes tomorrow afternoon” in this mode.
+- **AI input** shows the prompt NextUp passed to the CLI for that reply. **New chat** clears the conversation and rotates the key. Switching providers or moving between AI chat and Check only starts a fresh context. Changing calendars or hidden titles clears the thread.
+
+Chat reads the local seven-day agenda. Asking a question never triggers a calendar request. Normal sync continues in the background. Hidden meetings and busy all-day events still block time. The reply shows the oldest sync time among the selected calendars. NextUp checks proposed time cards against the latest local agenda before showing them. A snapshot expires after 24 hours.
+
+**What the provider sees.** The CLI can send your masked message, up to eight recent exchanges, local dates and busy times, and per-chat hashes of visible meeting titles to its provider. NextUp uses HMAC-SHA256 with a fresh random key per chat. Repeated titles can be matched within that chat. The key and lookup table stay in memory on your Mac. NextUp restores recognized hashes locally for display.
+
+NextUp excludes calendar IDs, attendees, notes, locations and other event metadata from the calendar data it sends. It masks known titles and identifiers in typed messages, along with detected links, email addresses, phone numbers and other contact details. Other wording reaches the provider. Partial titles, names you type and unusual formats can escape detection. Use **Check only** for sensitive messages.
 
 ### Read the Dock
 
@@ -70,7 +97,7 @@ The icon softens on battery and brightens on AC. A yellow bolt appears only whil
 - **Automatic dimming.** A bar drains over the idle delay. After 15 seconds of inactivity by default, the agenda fades according to how soon the next meeting starts. Adjust the idle delay and lead time, preview the fade or enable optional CRT effects.
 - **Wake on motion.** Mouse and keyboard input wake the agenda. Optional camera motion detection runs on your Mac during Guard Mode. It saves no frames and sends no video.
 - **Offline continuity.** NextUp refreshes every minute. When a calendar fails to sync, its last successful schedule stays visible with a warning while the others update.
-- **Background work on AC.** NextUp requests idle sleep prevention while plugged in, including when the window is closed. It releases the request on battery.
+- **Background work.** NextUp’s sleep prevention stays active when you close the window or lock your Mac. Outside Guard Mode, the display can sleep. Uncheck **Keep awake on battery** to restore normal idle sleep on battery immediately.
 
 ## Install
 
@@ -98,6 +125,7 @@ If Google shows a 403, check the project, test-user list and Workspace policies.
 | Start Guard Mode | ⌘D or ⇧⌘D |
 | Leave Guard Mode | Esc, then Touch ID or your Mac password |
 | Open Display Settings | ⌘, |
+| Toggle scheduling chat | ⌘J |
 | Select calendars and accounts | ⌘K |
 | Refresh calendars | ⌘R or click **Updated** |
 | Lock the Mac | ⌃⌘Q |
@@ -112,7 +140,7 @@ The Mac can still sleep when you close the lid, choose Sleep or encounter a syst
 
 ## Local data
 
-NextUp connects directly to Google using the [read-only Calendar scope](https://developers.google.com/workspace/calendar/api/auth). It stores refresh tokens in Keychain. Calendar preferences and hidden titles live in macOS user defaults. Hiding a title keeps its events in the local schedule cache so you can restore them offline.
+NextUp starts with Google's [read-only Calendar scope](https://developers.google.com/workspace/calendar/api/auth). Invitation responses use a separate opt-in permission per account. Refresh tokens live in Keychain. Calendar preferences, Chrome profile choices and hidden titles live in macOS user defaults. Hiding a title keeps its events in the local schedule cache so you can restore them offline. Meeting links and invitation actions stay in memory and become available after a successful sync. NextUp never includes conference links, browser profiles or RSVP status in the AI agenda.
 
 The folder `~/Library/Application Support/NextUp/` contains the imported client JSON and an unencrypted, owner-only schedule cache. Each calendar’s snapshot covers the seven-day agenda. NextUp stops using a snapshot after 24 hours without a successful refresh. Signing out removes that account’s cached meetings. Keep these files private. Never include them in issues or screenshots.
 

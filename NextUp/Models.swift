@@ -3,6 +3,15 @@ import Foundation
 enum RSVP: String, Codable, Sendable {
     case accepted, declined, tentative, needsAction
 
+    var action: String {
+        switch self {
+        case .accepted: "Accept"
+        case .declined: "Decline"
+        case .tentative: "Maybe"
+        case .needsAction: "Respond"
+        }
+    }
+
     var label: String? {
         switch self {
         case .tentative: "Tentative"
@@ -10,6 +19,14 @@ enum RSVP: String, Codable, Sendable {
         case .accepted, .declined: nil
         }
     }
+}
+
+/// Kept only in memory. Join URLs may contain conference passcodes.
+struct MeetingAccess: Hashable, Sendable {
+    let eventID: String
+    let replyAddress: String?
+    let join: URL?
+    let calendar: URL?
 }
 
 struct Meeting: Identifiable, Hashable, Sendable, Codable {
@@ -23,7 +40,12 @@ struct Meeting: Identifiable, Hashable, Sendable, Codable {
     // Optional for old offline schedules and calendars without RSVP information.
     var response: RSVP?
     var invitationID: String?
+    var access: MeetingAccess? = nil
+    enum CodingKeys: String, CodingKey {
+        case id, title, start, end, calendarName, calendarColor, account, response, invitationID
+    }
     var unconfirmed: Bool { response?.label != nil }
+    var canRespond: Bool { access?.replyAddress != nil }
 }
 
 struct GCalCalendar: Identifiable, Hashable, Sendable, Codable {
@@ -61,6 +83,7 @@ struct AccountError: Sendable {
 
 struct MeetingLoadResult: Sendable {
     var successful: [CalendarKey: [Meeting]] = [:]
+    var allDayBusy: [CalendarKey: [DateInterval]] = [:]
     var declined: [CalendarKey: Set<String>] = [:]
     var meetings: [Meeting] {
         MeetingLoader.merge(successful.values.flatMap { $0 }, excluding: Set(declined.values.joined()))

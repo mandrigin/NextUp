@@ -26,6 +26,7 @@ private struct TokenFailure: Decodable {
 
 struct GoogleAuth: Sendable {
     static let calendarScope = "https://www.googleapis.com/auth/calendar.readonly"
+    static let responseScope = "https://www.googleapis.com/auth/calendar.events.owned"
 
     static let productionSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -36,23 +37,27 @@ struct GoogleAuth: Sendable {
 
     let client: OAuthClient
     let session: URLSession
+    var replyAccount: String? = nil
 
     func authorizationURL(redirectURI: String, state: String, pkce: PKCE) -> URL {
         var components = URLComponents(string: client.authURI)!
-        components.percentEncodedQuery = String(
-            data: Self.formBody([
-                "client_id": client.clientID,
-                "redirect_uri": redirectURI,
-                "response_type": "code",
-                "scope": Self.calendarScope,
-                "code_challenge": pkce.challenge,
-                "code_challenge_method": "S256",
-                "state": state,
-                "access_type": "offline",
-                "prompt": "select_account consent",
-            ]),
-            encoding: .utf8
-        )
+        var parameters = [
+            "client_id": client.clientID,
+            "redirect_uri": redirectURI,
+            "response_type": "code",
+            "scope": Self.calendarScope,
+            "code_challenge": pkce.challenge,
+            "code_challenge_method": "S256",
+            "state": state,
+            "access_type": "offline",
+            "prompt": "select_account consent",
+        ]
+        if let replyAccount {
+            parameters["scope"] = Self.calendarScope + " " + Self.responseScope
+            parameters["login_hint"] = replyAccount
+            parameters["prompt"] = "consent"
+        }
+        components.percentEncodedQuery = String(data: Self.formBody(parameters), encoding: .utf8)
         return components.url!
     }
 

@@ -4,7 +4,7 @@ enum MeetingLoader {
     static func load(sessions: [GoogleAccountSession], calendars: [GCalCalendar], selected: Set<String>, from: Date, to: Date) async -> MeetingLoadResult {
         let accounts = Set(sessions.map { $0.account.lowercased() })
         let wanted = calendars.filter { selected.contains($0.id) }
-        return await withTaskGroup(of: (GCalCalendar, Result<[GCalEvent], Error>).self) { group in
+        return await withTaskGroup(of: (GCalCalendar, Result<CalendarEvents, Error>).self) { group in
             for calendar in wanted {
                 guard let session = sessions.first(where: { $0.account == calendar.account }) else { continue }
                 group.addTask {
@@ -20,7 +20,7 @@ enum MeetingLoader {
             for await (calendar, outcome) in group {
                 switch outcome {
                 case .success(let events):
-                    result.record(events, in: calendar, accounts: accounts)
+                    result.record(events.items, in: calendar, accounts: accounts, timeZone: events.timeZone)
                 case .failure(let error):
                     result.errors.append(AccountError(
                         account: calendar.account,
@@ -40,7 +40,9 @@ enum MeetingLoader {
         // Prefer a copy with an explicit reply over a shared copy with no RSVP.
         let ranked = meetings.sorted {
             func rank(_ event: Meeting) -> Int { event.response == .accepted ? 0 : (event.unconfirmed ? 1 : 2) }
-            return (rank($0), $0.account, $0.id) < (rank($1), $1.account, $1.id)
+            // A shared copy can show the same RSVP. Keep the actual invitee's copy.
+            return ($0.canRespond ? 0 : 1, rank($0), $0.account, $0.id) <
+                   ($1.canRespond ? 0 : 1, rank($1), $1.account, $1.id)
         }
         for meeting in ranked {
             guard meeting.response != .declined else { continue }
@@ -55,18 +57,41 @@ enum MeetingLoader {
 }
 
 extension MeetingLoadResult {
-    mutating func record(_ events: [GCalEvent], in calendar: GCalCalendar, accounts: Set<String> = []) {
+    mutating func record(_ events: [GCalEvent], in calendar: GCalCalendar, accounts: Set<String> = [],
+                         timeZone: String? = nil) {
         var hidden = Set<String>()
+        var days: [DateInterval] = []
+        var complete = true
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.calendar = Calendar(identifier: .gregorian)
+        day.timeZone = timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        day.dateFormat = "yyyy-MM-dd"
         let meetings = events.compactMap { event -> Meeting? in
+            guard event.status != "cancelled", event.eventType != "workingLocation" else { return nil }
             let response = event.response(in: calendar, accounts: accounts)
             if response == .declined {
                 // Suppress copies even if this calendar marks a declined event as free.
                 if let key = event.invitationID { hidden.insert(key) }
                 return nil
             }
+            if event.transparency != "transparent" {
+                if let first = event.start?.date, let last = event.end?.date {
+                    // Google supplies an exclusive end date in the calendar's local time zone.
+                    if let start = day.date(from: first), let end = day.date(from: last), start < end {
+                        days.append(DateInterval(start: start, end: end))
+                    } else { complete = false }
+                    return nil
+                }
+                guard let start = event.start?.value, let end = event.end?.value, start <= end else {
+                    complete = false
+                    return nil
+                }
+            }
             return event.meeting(in: calendar, response: response)
         }
         successful[CalendarKey(calendar)] = meetings
+        allDayBusy[CalendarKey(calendar)] = complete ? days : nil
         declined[CalendarKey(calendar)] = hidden
     }
 }
@@ -106,7 +131,9 @@ extension GCalEvent {
             calendarColor: calendar.backgroundColor,
             account: calendar.account,
             response: response,
-            invitationID: invitationID
+            invitationID: invitationID,
+            access: MeetingAccess(eventID: id, replyAddress: calendar.isPrimary ? replyAddress : nil,
+                                  join: conferenceURL, calendar: htmlLink.flatMap(MeetingLink.calendar))
         )
     }
 }

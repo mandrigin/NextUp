@@ -26,8 +26,17 @@ enum PowerSupply {
 
 @MainActor @Observable
 final class PowerKeeper {
+    private static let batteryKey = "keepAwakeOnBattery"
+    private let defaults: UserDefaults
+    var keepAwakeOnBattery: Bool {
+        didSet {
+            defaults.set(keepAwakeOnBattery, forKey: Self.batteryKey)
+            update()
+        }
+    }
+
     private(set) var supply = PowerSupply.battery
-    private var onAC: Bool { supply != .battery }
+    private var shouldStayAwake: Bool { supply != .battery || keepAwakeOnBattery }
     private(set) var systemHeld = false
     private(set) var displayHeld = false
     private var systemID: IOPMAssertionID = 0
@@ -37,10 +46,10 @@ final class PowerKeeper {
     var showingAgenda = false { didSet { update() } }
 
     var status: String {
-        if !onAC { return "On battery · Normal sleep" }
+        if !shouldStayAwake { return "On battery · Normal sleep" }
         if !systemHeld { return "Couldn’t prevent idle sleep" }
         if showingAgenda && !displayHeld { return "Display may sleep" }
-        return "Awake on AC"
+        return supply == .battery ? "Awake on battery" : "Awake on AC"
     }
 
     func start() {
@@ -62,8 +71,10 @@ final class PowerKeeper {
     private let powerSource: () -> PowerSupply
     private let assertion: (Bool, inout IOPMAssertionID, String, String) -> Bool
 
-    init(powerSource: @escaping () -> PowerSupply = PowerSupply.current,
+    init(defaults: UserDefaults = .standard, powerSource: @escaping () -> PowerSupply = PowerSupply.current,
          assertion: @escaping (Bool, inout IOPMAssertionID, String, String) -> Bool = PowerKeeper.hold) {
+        self.defaults = defaults
+        keepAwakeOnBattery = defaults.bool(forKey: Self.batteryKey)
         self.powerSource = powerSource
         self.assertion = assertion
     }
@@ -71,8 +82,8 @@ final class PowerKeeper {
     func update() {
         let current = powerSource()
         if current != supply { supply = current }
-        systemHeld = assertion(onAC, &systemID, "PreventUserIdleSystemSleep", "NextUp keeps background work awake on AC")
-        displayHeld = assertion(onAC && showingAgenda, &displayID, "PreventUserIdleDisplaySleep", "NextUp Guard Mode on AC")
+        systemHeld = assertion(shouldStayAwake, &systemID, "PreventUserIdleSystemSleep", "NextUp keeps background work awake")
+        displayHeld = assertion(shouldStayAwake && showingAgenda, &displayID, "PreventUserIdleDisplaySleep", "NextUp Guard Mode")
     }
 
     func stop() {

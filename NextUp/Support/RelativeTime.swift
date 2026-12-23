@@ -23,6 +23,11 @@ enum RelativeTime {
         return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
+    static func range(of interval: DateInterval) -> String {
+        let start = interval.start.formatted(date: .omitted, time: .shortened)
+        return start + " – " + clock(interval.end, relativeTo: interval.start)
+    }
+
     static func range(of meeting: Meeting, now: Date) -> String {
         "\(clock(meeting.start, relativeTo: now)) – \(meeting.end.formatted(.dateTime.hour().minute()))"
     }

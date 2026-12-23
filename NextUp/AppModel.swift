@@ -63,8 +63,14 @@ final class AppModel {
     var addCalendarError: String?
     var showCalendars = false
     var showSettings = false
+    var showScheduler = false
+    var meetingPanel: MeetingPanelRequest?
+    var chromeProfiles: [ChromeProfile] = []
+    private var profileChoices: [String: String] {
+        didSet { defaults.set(profileChoices, forKey: "chromeProfileByAccount") }
+    }
     var canStartGuard: Bool {
-        screen == .meetings && !dim.active && !showSettings && !isSigningIn
+        screen == .meetings && !dim.active && !showSettings && !showScheduler && !isSigningIn && meetingPanel == nil
     }
     var notice: String?
     var errorMessage: String?
@@ -91,13 +97,14 @@ final class AppModel {
     private var signInTask: Task<Void, Never>?
     init(defaults: UserDefaults = .standard, tokens: TokenStore = .default, session: URLSession = GoogleAuth.productionSession) {
         self.defaults = defaults
+        profileChoices = defaults.dictionary(forKey: "chromeProfileByAccount") as? [String: String] ?? [:]
         self.tokens = tokens
         self.session = session
         hiddenMeetings = HiddenMeetings(defaults: defaults)
         selectedCalendarIDs = Set(defaults.stringArray(forKey: Self.selectionKey) ?? [])
         knownCalendarIDs = Set(defaults.stringArray(forKey: Self.knownKey) ?? [])
         customCalendars = defaults.data(forKey: Self.customKey).flatMap { try? JSONDecoder().decode([CustomCalendar].self, from: $0) } ?? []
-        let keeper = PowerKeeper()
+        let keeper = PowerKeeper(defaults: defaults)
         power = keeper
         dim = DimMode(defaults: defaults, power: keeper, lockMonitor: lockMonitor)
     }
@@ -110,6 +117,29 @@ final class AppModel {
 
     var selectedCalendars: [GCalCalendar] {
         calendars.filter { selectedCalendarIDs.contains($0.id) }
+    }
+
+    func availability(in window: DateInterval) throws -> AgendaAvailability {
+        try cache.availability(in: window, selected: selectedCalendarIDs, now: .now, hidden: hiddenMeetings)
+    }
+
+    // Local denylist for literals pasted into a message, including events that have
+    // already ended or are hidden. None of these fields are serialized for the CLI.
+    var schedulerRedactions: Set<String> {
+        var terms = Set(accounts + hiddenMeetings.titles)
+        for calendar in calendars {
+            terms.insert(calendar.id)
+            terms.insert(calendar.summary)
+        }
+        for snapshot in cache.snapshots.values {
+            for event in snapshot.meetings {
+                terms.insert(event.title)
+                terms.insert(event.id)
+                if let id = event.id.split(separator: "/").last { terms.insert(String(id)) }
+                if let uid = event.invitationID?.split(separator: "|").first { terms.insert(String(uid)) }
+            }
+        }
+        return terms
     }
 
     var statusLine: String? {
@@ -308,6 +338,7 @@ final class AppModel {
 
     func signOut(_ removed: [String], reason: String? = nil) {
         revision += 1
+        for account in removed { profileChoices[account] = nil }
         for account in removed { tokens.removeRefreshToken(for: account) }
         accounts.removeAll { removed.contains($0) }
         calendars.removeAll { removed.contains($0.account) }
@@ -325,7 +356,7 @@ final class AppModel {
         }
     }
 
-    func signIn() {
+    func signIn(forRepliesTo expected: String? = nil) {
         guard let client, signInTask == nil else { return }
         notice = nil
         errorMessage = nil
@@ -337,13 +368,22 @@ final class AppModel {
                 self.isSigningIn = false
                 self.signInTask = nil
             }
-            let auth = GoogleAuth(client: client, session: session)
+            let auth = GoogleAuth(client: client, session: session, replyAccount: expected)
             do {
                 let refreshToken = try await SignInFlow(auth: auth).run { url in
-                    Task { @MainActor in NSWorkspace.shared.open(url) }
+                    Task { @MainActor in
+                        if let expected, let profile = self.chromeProfile(for: expected),
+                           self.launchChrome(url, profile: profile) { return }
+                        NSWorkspace.shared.open(url)
+                    }
                 }
                 let probe = GoogleAccountSession(account: "", auth: auth, refreshToken: refreshToken)
                 let account = try await probe.calendars().first { $0.isPrimary }?.id ?? "account-\(UUID().uuidString.prefix(8))"
+                if let expected {
+                    guard account == expected, self.accounts.contains(account) else { throw InvitationError.wrongAccount }
+                    guard try await probe.canRespond() else { throw InvitationError.permission }
+                }
+                try Task.checkCancellation()
                 try tokens.setRefreshToken(refreshToken, for: account)
                 await self.loadAccounts()
                 await self.refresh()
@@ -355,6 +395,71 @@ final class AppModel {
 
     func cancelSignIn() {
         signInTask?.cancel()
+    }
+
+    // MARK: Invitation and browser actions
+
+    func reloadProfiles() { chromeProfiles = ChromeProfile.installed() }
+    func profileChoice(for account: String) -> String { profileChoices[account] ?? "" }
+    func chooseProfile(_ value: String, for account: String) {
+        profileChoices[account] = value.isEmpty ? nil : value
+    }
+    func chromeProfile(for account: String) -> ChromeProfile? {
+        ChromeProfile.match(account, among: chromeProfiles, selection: profileChoices[account])
+    }
+
+    func currentMeeting(_ meeting: Meeting) -> Meeting? {
+        meetings.first { $0.id == meeting.id && $0.start == meeting.start && $0.end == meeting.end &&
+            $0.account == meeting.account && $0.title == meeting.title && $0.invitationID == meeting.invitationID }
+    }
+
+    func review(_ meeting: Meeting, proposal: RSVP? = nil) {
+        guard !dim.active, let current = currentMeeting(meeting) else { return }
+        reloadProfiles()
+        meetingPanel = MeetingPanelRequest(meeting: current, proposal: proposal, destination: nil)
+    }
+
+    func canReply(to meeting: Meeting) async throws -> Bool {
+        guard let session = sessions.first(where: { $0.account == meeting.account }),
+              meeting.canRespond else { throw InvitationError.unavailable }
+        return try await session.canRespond()
+    }
+
+    func respond(to meeting: Meeting, with response: RSVP) async throws {
+        guard !dim.active, !isSigningIn, meeting.end > .now, let current = currentMeeting(meeting),
+              current.access?.replyAddress == meeting.access?.replyAddress, current.response == meeting.response,
+              let session = sessions.first(where: { $0.account == meeting.account }) else { throw InvitationError.changed }
+        try await session.respond(to: current, with: response)
+        // Discard any concurrent refresh started before Google's confirmation.
+        revision += 1
+        await refresh()
+    }
+
+    func open(_ destination: URL, for meeting: Meeting) {
+        guard !dim.active, let current = currentMeeting(meeting),
+              destination == current.access?.join || destination == current.access?.calendar,
+              let url = MeetingLink.accountURL(destination, account: current.account) else {
+            notice = "This meeting changed. Refresh the agenda."
+            return
+        }
+        reloadProfiles()
+        guard let profile = chromeProfile(for: current.account) else {
+            meetingPanel = MeetingPanelRequest(meeting: current, proposal: nil, destination: destination)
+            return
+        }
+        meetingPanel = nil
+        if !launchChrome(url, profile: profile) { notice = "Install Google Chrome to open this meeting." }
+    }
+
+    private func launchChrome(_ url: URL, profile: ChromeProfile) -> Bool {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") else { return false }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.arguments = ["--profile-directory=\(profile.id)", "--new-tab", url.absoluteString]
+        NSWorkspace.shared.openApplication(at: app, configuration: configuration) { [weak self] _, error in
+            if error != nil { Task { @MainActor in self?.notice = "Chrome couldn’t open the selected profile." } }
+        }
+        return true
     }
 
     // MARK: Selections
@@ -408,12 +513,13 @@ final class AppModel {
             guard screen == .meetings else { return }
             let version = revision
             let now = Date()
+            let through = AgendaWeek.end(from: now)
             let result = await MeetingLoader.load(
                 sessions: sessions, calendars: calendars, selected: selectedCalendarIDs,
-                from: now, to: AgendaWeek.end(from: now)
+                from: now, to: through
             )
             guard version == revision else { continue }
-            cache.apply(result, at: now)
+            cache.apply(result, at: now, through: through)
             needsSignIn = listAuthError || result.errors.contains(where: \.isAuthFailure)
             errorMessage = listError ?? result.errors.first?.message
             verifying = false

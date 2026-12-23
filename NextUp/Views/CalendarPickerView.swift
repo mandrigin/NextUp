@@ -21,6 +21,7 @@ struct CalendarPickerView: View {
             List {
                 ForEach(model.calendarsByAccount, id: \.account) { group in
                     Section {
+                        ChromeProfilePicker(account: group.account)
                         ForEach(group.calendars) { calendar in
                             HStack(spacing: 10) {
                                 Toggle(isOn: Binding(
@@ -82,6 +83,7 @@ struct CalendarPickerView: View {
             .padding(16)
         }
         .frame(width: 500, height: 560)
+        .onAppear { model.reloadProfiles() }
     }
 
     private var addCalendarRow: some View {
