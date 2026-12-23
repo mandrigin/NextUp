@@ -8,6 +8,19 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/extraction_rules"
         android:supportsRtl="true">
+        <receiver android:name=".NextWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROVIDER_CHANGED"/>
+                <data android:scheme="content" android:host="com.android.calendar"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nextup_widget"/>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

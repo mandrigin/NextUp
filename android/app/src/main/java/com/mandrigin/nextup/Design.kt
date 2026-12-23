@@ -2,7 +2,7 @@ package com.mandrigin.nextup
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,21 +21,19 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.min
 
-val Ink = Color(0xFF090D10)
+val Ink = Color(0xFF0B0D0F)
 val Panel = Color(0xFF161D22)
 val White = Color(0xFFF3F7FA)
 val Soft = Color(0xFFA3B0BA)
-val Cyan = Color(0xFF55ECFF)
-val Mint = Color(0xFF72EDC1)
-val Coral = Color(0xFFFF908C)
+val Cyan = Color(0xFF62F1FF)
+val Mint = Color(0xFF83DFBE)
+val Coral = Color(0xFFFF998B)
 val Gold = Color(0xFFFFCA7A)
 val Hairline = Color(0xFF253139)
 val nextUpColors = darkColorScheme(primary = Cyan, onPrimary = Ink, background = Ink,
@@ -90,62 +88,49 @@ fun WeekStrip(dates: List<LocalDate>, selected: LocalDate, change: (LocalDate) -
                     this.selected = chosen
                     contentDescription = day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH))
                 }, contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxWidth(.90f).clip(RoundedCornerShape(15.dp))
-                    .background(if (chosen) Cyan else Color.Transparent).padding(vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)),
-                        color = if (chosen) Ink else Soft, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
-                    Text(day.dayOfMonth.toString(), color = color, fontSize = 19.sp, lineHeight = 24.sp,
-                        fontWeight = FontWeight.SemiBold)
+                        color = if (chosen) Cyan else Soft, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.sizeIn(minWidth = 34.dp, minHeight = 34.dp)
+                        .background(if (chosen) Cyan else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                        Text(day.dayOfMonth.toString(), color = color, fontSize = 17.sp, lineHeight = 20.sp,
+                            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium)
+                    }
                 }
             }
         }
     }
 }
-
-private val digits = listOf(
-    listOf(14,17,17,17,17,17,14), listOf(4,12,4,4,4,4,14),
-    listOf(14,17,1,2,4,8,31), listOf(30,1,1,14,1,1,30),
-    listOf(2,6,10,18,31,2,2), listOf(31,16,16,30,1,1,30),
-    listOf(14,16,16,30,17,17,14), listOf(31,1,2,4,8,8,8),
-    listOf(14,17,17,14,17,17,14), listOf(14,17,17,15,1,1,14)
-)
 
 @Composable
 fun MatrixClock(minutes: Long, color: Color) {
     val value = if (minutes < 60) minutes.toString() else "%d:%02d".format(Locale.ROOT, minutes / 60, minutes % 60)
-    val width = value.sumOf { if (it == ':') 2L else 6L }.toFloat() - 1
     Row(Modifier.clearAndSetSemantics { contentDescription = duration(minutes) },
         verticalAlignment = Alignment.Bottom) {
-        Canvas(Modifier.width((width * 9).dp).height(63.dp)) {
-            val step = min(size.width / width, size.height / 7)
-            var x = 0
-            value.forEach { ch ->
-                val colon = ch == ':'
-                val columns = if (colon) 1 else 5
-                for (i in 0..6) for (j in 0 until columns) {
-                    val lit = if (colon) i == 2 || i == 4 else digits[ch.digitToInt()][i] and (16 shr j) != 0
-                    val position = Offset((x + j + .5f) * step, (i + .5f) * step)
-                    if (lit) drawCircle(color.copy(alpha = .09f), step * .70f, position)
-                    drawCircle(if (lit) color else color.copy(alpha = .07f), step * .402f, position)
-                }
-                x += columns + 1
-            }
-        }
+        androidx.compose.foundation.text.BasicText(value, style = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.matrix)),
+            fontSize = 104.sp, lineHeight = 104.sp, color = color, letterSpacing = 0.sp),
+            maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(30.sp,104.sp,2.sp))
         if (minutes < 60) {
-            Spacer(Modifier.width(10.dp))
-            Text("MIN", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color, letterSpacing = 1.sp)
+            Text("min", fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.Medium,
+                color = color, letterSpacing = (-1).sp, modifier = Modifier.padding(bottom = 2.dp))
         }
     }
 }
 
 @Composable
-fun HeroSurface(color: Color, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(listOf(
-        color.copy(alpha = .14f).compositeOver(Ink), Color(0xFF101619))))
-        .border(1.dp, color.copy(alpha = .18f), shape).padding(start = 19.dp, top = 7.dp, end = 5.dp, bottom = 17.dp),
-        content = content)
+fun Countdown(label: String, minutes: Long, color: Color) {
+    Box(Modifier.fillMaxWidth()) {
+        Canvas(Modifier.matchParentSize()) {
+            drawIntoCanvas { drawWave(it.nativeCanvas, size.width, size.height, color.toArgb()) }
+        }
+        Column {
+            Text(label, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                lineHeight = 17.sp, letterSpacing = 1.8.sp)
+            Spacer(Modifier.height(8.dp))
+            MatrixClock(minutes, color)
+        }
+    }
 }
 
 @Composable
@@ -153,12 +138,9 @@ fun Welcome(modifier: Modifier, settings: Boolean, onConnect: () -> Unit, onDemo
     Column(modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
         Brand()
         Spacer(Modifier.height(48.dp))
-        HeroSurface(Cyan) {
+        Column {
+            Countdown("SAMPLE  /  UP NEXT IN", 18, Cyan)
             Spacer(Modifier.height(12.dp))
-            Label("SAMPLE  /  UP NEXT IN", Cyan)
-            Spacer(Modifier.height(16.dp))
-            MatrixClock(18, Cyan)
-            Spacer(Modifier.height(16.dp))
             Text("Design standup", fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
             Text("09:30 – 10:00   ·   Studio", color = Soft, fontSize = 15.sp)
         }

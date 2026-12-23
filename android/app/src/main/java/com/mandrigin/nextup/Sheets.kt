@@ -8,6 +8,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,7 +55,6 @@ fun ActionSheet(meeting: Meeting, zone: ZoneId, demo: Boolean, close: () -> Unit
         if (meeting.source.name != meeting.source.account) Text(meeting.source.account, color = Soft, fontSize = 14.sp)
         if (demo) Text("Sample meeting · External actions are off", Modifier.padding(top = 8.dp), color = Gold, fontSize = 14.sp)
         Spacer(Modifier.height(16.dp))
-        HorizontalDivider()
         if (meeting.link != null) Action(Icons.Default.PlayArrow, "Join in Chrome", !demo) {
             context.join(meeting)
             close()
@@ -63,7 +63,6 @@ fun ActionSheet(meeting: Meeting, zone: ZoneId, demo: Boolean, close: () -> Unit
             context.openEvent(meeting)
             close()
         }
-        HorizontalDivider()
         Action(Icons.Default.Close, "Always hide this title", true) { hide() }
         Text("Hidden meetings still block time. Restore them in Settings.", color = Soft, fontSize = 14.sp)
     }
@@ -78,6 +77,12 @@ fun SettingsSheet(snapshot: Snapshot, hidden: Set<String>, demo: Boolean,
         Text(if (demo) "Preview changes last until you exit the sample." else
             "Suggestions use the calendars you select on this phone.", fontSize = 15.sp, color = Soft)
         Spacer(Modifier.height(24.dp))
+        if (!demo) {
+            val context = LocalContext.current
+            Action(Icons.Default.Add, "Add home-screen widget", true) { NextWidget.pin(context) }
+            Text("Tap the eye on the widget to show meeting titles.", fontSize = 14.sp, color = Soft)
+            Spacer(Modifier.height(20.dp))
+        }
         Label("CALENDARS", Cyan)
         if (snapshot.sources.isEmpty()) Text("Sync a calendar in Android Settings to get started.", Modifier.padding(vertical = 12.dp))
         for (src in snapshot.sources) {
@@ -96,7 +101,6 @@ fun SettingsSheet(snapshot: Snapshot, hidden: Set<String>, demo: Boolean,
         if (selected != snapshot.enabled) Button(onClick = { select(selected); close() },
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Apply calendar selection") }
         Spacer(Modifier.height(18.dp))
-        HorizontalDivider()
         Spacer(Modifier.height(20.dp))
         Label("HIDDEN TITLES", Cyan)
         Spacer(Modifier.height(10.dp))
@@ -115,18 +119,18 @@ fun SettingsSheet(snapshot: Snapshot, hidden: Set<String>, demo: Boolean,
             }
         }
         Spacer(Modifier.height(16.dp))
-        Text("NextUp 0.1.0   ·   Local time ${snapshot.zone.id}", color = Soft, fontSize = 13.sp)
+        Text("NextUp ${BuildConfig.VERSION_NAME}   ·   Local time ${snapshot.zone.id}", color = Soft, fontSize = 13.sp)
     }
 }
 
 @Composable
 private fun ChoiceRow(options: List<String>, index: Int, choose: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(17.dp)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         options.forEachIndexed { i, label ->
             val selected = index == i
-            Surface(selected = selected, onClick = { choose(i) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                color = if (selected) Cyan.copy(alpha = .14f) else Ink, shape = RoundedCornerShape(14.dp),
-                border = if (selected) BorderStroke(1.dp, Cyan) else null) {
+            Surface(selected = selected, onClick = { choose(i) }, modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                color = if (selected) Color(0xff324046) else Panel, shape = RoundedCornerShape(13.dp)) {
                 Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                     Text(label, fontWeight = FontWeight.Medium, fontSize = 14.sp,
                         color = if (selected) Cyan else White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -144,7 +148,8 @@ private fun Context.copyTime(range: Range, zone: ZoneId) {
 }
 
 @Composable
-fun Finder(snapshot: Snapshot, now: Long, initial: LocalDate, gap: Range?, demo: Boolean) {
+fun Finder(snapshot: Snapshot, now: Long, initial: LocalDate, gap: Range?, demo: Boolean,
+           modifier: Modifier, close: () -> Unit) {
     val context = LocalContext.current
     val zone = snapshot.zone
     val today = now.day(zone)
@@ -162,64 +167,91 @@ fun Finder(snapshot: Snapshot, now: Long, initial: LocalDate, gap: Range?, demo:
     val nextAvailable = if (chosen == null) dates.dropWhile { it <= day }.firstOrNull {
         suggest(snapshot, it, minutes, period, now).isNotEmpty()
     } else null
-    SheetContent("Find time") {
-        Text(if (demo) "Sample week   ·   09:12" else "On this phone   ·   ${zone.id}", color = Soft, fontSize = 14.sp)
-        Spacer(Modifier.height(13.dp))
-        WeekStrip(dates, day) { day = it; within = null }
-        Spacer(Modifier.height(16.dp))
-        Label("LENGTH IN MINUTES")
-        Spacer(Modifier.height(8.dp))
-        ChoiceRow(durations.map(Int::toString), durations.indexOf(minutes)) { minutes = durations[it] }
-        Spacer(Modifier.height(9.dp))
-        val window = within
-        if (window != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Between ${window.label(zone)}", Modifier.weight(1f), color = Mint)
-            TextButton(onClick = { within = null }) { Text("Whole day") }
-        } else ChoiceRow(Period.entries.map { it.label }, period.ordinal) { period = Period.entries[it] }
-        Spacer(Modifier.height(20.dp))
-        val hours = if (within == null) "   ·   %02d:00 – %02d:00".format(period.from, period.until) else ""
-        Label(day.label(today).uppercase(Locale.ENGLISH) + hours, Cyan)
-        Spacer(Modifier.height(9.dp))
-        if (chosen == null) {
-            Text("No ${minutes}-minute opening in this window.", Modifier.padding(vertical = 10.dp), fontSize = 17.sp)
-            if (nextAvailable != null) Button(onClick = { day = nextAvailable; within = null },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                Text("Try " + nextAvailable.format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)))
-            } else Text("Try a shorter call or another day.", color = Soft)
-        } else {
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(end = 18.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to agenda") }
+            Text("Find time", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            val local = Instant.ofEpochMilli(now).atZone(zone).format(DateTimeFormatter.ofPattern("z", Locale.ENGLISH))
+            Text(if (demo) "Sample · 09:12" else local, color = Soft, fontSize = 13.sp)
+        }
+        Box(Modifier.padding(horizontal = 10.dp)) { WeekStrip(dates, day) { day = it; within = null } }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 19.dp)) {
+            @Composable fun caption(left: String, right: String) {
+                Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(left, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text(right, color = Soft, fontSize = 13.sp)
+                }
+            }
+            caption("Duration", "Minutes")
+            ChoiceRow(durations.map(Int::toString), durations.indexOf(minutes)) { minutes = durations[it] }
+            val window = within
+            if (window != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(window.label(zone), Modifier.weight(1f), color = Mint)
+                    TextButton(onClick = { within = null }) { Text("Whole day") }
+                }
+            } else {
+                caption("Time of day", "%02d:00 – %02d:00".format(period.from, period.until))
+                ChoiceRow(Period.entries.map { it.label }, period.ordinal) { period = Period.entries[it] }
+            }
+            Row(Modifier.padding(top = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(day.label(today), Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(day.format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)), color = Soft, fontSize = 13.sp)
+            }
+            if (chosen == null) {
+                Text("No ${minutes}-minute opening in this window.", Modifier.padding(vertical = 10.dp), fontSize = 17.sp)
+                if (nextAvailable != null) Button(onClick = { day = nextAvailable; within = null },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                    Text("Try " + nextAvailable.format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)))
+                } else Text("Try a shorter call or another day.", color = Soft)
+            }
             slots.forEachIndexed { i, option ->
                 val selected = option == chosen
                 val range = option.slot
                 val buffer = minOf(range.start - option.window.start, option.window.end - range.end) / MINUTE
+                val after = (option.window.end - range.end) / MINUTE
                 val reason = when {
-                    buffer >= 10 -> "10+ min clear on both sides"
-                    buffer > 0 -> "${duration(buffer)} clear on both sides"
+                    i == 1 && after > 10 -> "${duration(after)} free afterwards"
+                    buffer >= 10 -> "10+ min free on both sides"
+                    buffer > 0 -> "${duration(buffer)} free on both sides"
                     else -> "Fits the free window"
                 }
                 Surface(selected = selected, onClick = { picked = range }, modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp), color = if (selected) Color(0xFF203537) else Ink,
-                    border = if (selected) BorderStroke(1.dp, Mint) else null) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    shape = RoundedCornerShape(17.dp), color = if (selected) Color(0xFF163034) else Ink) {
+                    Row(Modifier.heightIn(min = 80.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(range.label(zone), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                if (i == 0) {
-                                    Spacer(Modifier.width(10.dp))
-                                    Label("BEST FIT", Mint)
-                                }
+                            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                                Text(range.label(zone), fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Cyan else White, fontSize = 20.sp)
+                                if (i == 0) Text("   Best fit", fontSize = 12.sp, color = Mint)
                             }
                             Text(reason, color = Soft, fontSize = 13.sp)
                         }
-                        if (selected) Icon(Icons.Default.CheckCircle, "Selected", tint = Mint)
+                        if (selected) Icon(Icons.Default.CheckCircle, "Selected", Modifier.size(21.dp), tint = Cyan)
+                        else Box(Modifier.size(19.dp).border(1.dp, Soft.copy(alpha = .5f), RoundedCornerShape(10.dp)))
                     }
                 }
-                Spacer(Modifier.height(7.dp))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { context.copyTime(chosen.slot, zone) },
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp)) { Text("Copy time", color = White) }
-                if (!demo) Button(onClick = { context.draft(chosen.slot) },
-                    modifier = Modifier.weight(1.3f).heightIn(min = 50.dp)) { Text("Draft in Calendar") }
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Lock, null, Modifier.size(14.dp), tint = Soft)
+                Text("  Calculated on this phone", color = Soft, fontSize = 12.sp)
+            }
+        }
+        if (chosen != null) {
+            Row(Modifier.fillMaxWidth().background(Color(0xff111417)).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(onClick = { context.copyTime(chosen.slot, zone) },
+                    contentPadding = PaddingValues(horizontal = 9.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_copy), null, Modifier.size(17.dp))
+                    Text("  Copy time", color = White)
+                }
+                if (!demo) Button(onClick = { context.draft(chosen.slot) }, contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1.45f).heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.Add, null, Modifier.size(17.dp))
+                    Text(" Draft in Calendar")
+                }
             }
         }
     }

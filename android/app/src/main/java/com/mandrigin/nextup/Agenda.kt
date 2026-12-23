@@ -114,7 +114,7 @@ private fun layout(cards: List<Card>): Block {
 fun Block.axis(minHeight: Float): Map<Long, Float> {
     val points = cards.flatMap { listOf(it.range.start, it.range.end) }.distinct().sorted()
     val positions = mutableMapOf(start to 0f)
-    val scale = (200f * MINUTE / (end - start)).coerceAtMost(2.4f)
+    val scale = (153f * MINUTE / (end - start)).coerceAtMost(2.1f)
     for ((a, b) in points.zipWithNext()) {
         val nominal = positions.getValue(a) + max(22f, (b - a) * scale / MINUTE)
         val floor = cards.filter { it.range.end == b }.maxOfOrNull { positions.getValue(it.range.start) + minHeight }

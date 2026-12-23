@@ -1,0 +1,9 @@
+<resources>
+    <string name="widget_summary">Live countdown, free time and a three-hour timeline. Tap the eye to show titles.</string>
+    <string name="preview_label">UP NEXT IN</string>
+    <string name="preview_clock">18:00</string>
+    <string name="preview_title">Next meeting</string>
+    <string name="preview_details">09:30 – 10:00</string>
+    <string name="preview_gap">30 min free after this call  ›</string>
+    <string name="show_title">Show meeting title</string>
+</resources>

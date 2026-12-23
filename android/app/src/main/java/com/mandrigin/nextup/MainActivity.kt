@@ -30,9 +30,21 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 import java.time.ZoneId
 
+internal const val FIND_GAP = "com.mandrigin.nextup.FIND_GAP"
+internal const val VIEW_AGENDA = "com.mandrigin.nextup.VIEW_AGENDA"
+
 class MainActivity : ComponentActivity() {
+    private var widgetRequest by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetRequest = intent.action?.takeIf { it == FIND_GAP || it == VIEW_AGENDA }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) widgetRequest = intent.action?.takeIf { it == FIND_GAP || it == VIEW_AGENDA }
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
@@ -64,10 +76,13 @@ class MainActivity : ComponentActivity() {
             prefs.edit { putBoolean("asked", true) }
         }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(lifecycle, demo) {
+        LaunchedEffect(lifecycle, demo, granted) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 granted = hasCalendar()
-                if (!granted) current = null
+                if (!granted) {
+                    current = null
+                    NextWidget.requestUpdate(this@MainActivity)
+                }
                 if (granted && !demo) {
                     val changes = object : ContentObserver(Handler(Looper.getMainLooper())) {
                         override fun onChange(selfChange: Boolean) { version++ }
@@ -98,6 +113,7 @@ class MainActivity : ComponentActivity() {
                     current = withContext(Dispatchers.IO) { readPhoneCalendar() }
                     now = System.currentTimeMillis()
                     failed = false
+                    NextWidget.requestUpdate(this@MainActivity)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: SecurityException) {
@@ -108,6 +124,7 @@ class MainActivity : ComponentActivity() {
                     failed = true
                 } finally {
                     loading = false
+                    if (failed) NextWidget.requestUpdate(this@MainActivity)
                 }
             }
         }
@@ -133,9 +150,13 @@ class MainActivity : ComponentActivity() {
                 Home(modifier, snapshot, if (demo) example.loadedAt else now, hidden,
                     demo, loading, failed && !demo,
                     refresh = { if (demo) demo = false else version++ },
+                    widgetRequest = widgetRequest, consumeRequest = { widgetRequest = null },
                     updateHidden = {
                         hidden = it
-                        if (!demo) prefs.edit { putStringSet("hidden", it) }
+                        if (!demo) {
+                            prefs.edit { putStringSet("hidden", it) }
+                            NextWidget.requestUpdate(this@MainActivity)
+                        }
                     },
                     select = {
                         if (!demo) {
@@ -169,7 +190,8 @@ private fun exampleWeek(): Snapshot {
         call(0, 14, 0, 30, "Team retro", product)
         call(0, 16, 0, 30, "Guitar lesson", personal)
         call(1, 9, 0, 60, "Roadmap", product)
-        call(1, 11, 0, 30, "Creative review", studio)
+        call(1, 10, 10, 30, "Creative review", studio)
+        call(1, 11, 30, 30, "Team sync", product)
         call(1, 15, 0, 30, "Studio tour", studio)
         call(2, 9, 30, 60, "Weekly review", product)
         call(2, 9, 30, 20, "Design critique", studio)
